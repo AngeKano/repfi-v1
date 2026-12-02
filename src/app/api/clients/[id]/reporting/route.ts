@@ -3,12 +3,49 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { createClient as createClickhouseClient } from "@clickhouse/client";
 import { prisma } from "@/lib/prisma";
+import { accesReporting } from "@/lib/reporting/acces";
+import { filtrerReponse, CHAMPS_REPORTING } from "@/lib/reporting/champs-proteges";
+import { manualBatchId } from "@/lib/clickhouse/manual-sync";
+import {
+  CA_RUBRIQUES,
+  CA_PERIMETRE_SQL,
+  CA_MONTANT_SQL,
+  CA_EST_SUBVENTION_SQL,
+  CA_VENTES_SQL,
+  PRODUITS_RUBRIQUES,
+  PRODUITS_PERIMETRE_SQL,
+} from "@/lib/reporting/chiffre-affaires";
+import {
+  creancesTTCSql,
+  encaissementsTTCSql,
+  perimetreClientsSql,
+  perimetreCreancesSql,
+} from "@/lib/reporting/creances";
+import {
+  XB_RUBRIQUES,
+  RUBRIQUES_CHARGES,
+  RUBRIQUES_PRODUITS,
+} from "@/lib/reporting/etats-financiers";
+import { bilanRefExpr } from "@/lib/clickhouse/schema";
+import { journauxTresorerie } from "@/lib/clickhouse/plan-comptable";
+import { RUBRIQUES_TOTAL_TRESORERIE } from "@/lib/reporting/tresorerie";
+import { MOIS_SQL, JOUR_SQL, moisCouverts, moisDebutFenetre } from "@/lib/reporting/periode";
+import { planComptesMap, intituleCompte } from "@/lib/clickhouse/plan-comptable";
 
 const clickhouseClient = createClickhouseClient({
   url: process.env.CLICKHOUSE_HOST || "http://localhost:8123",
   username: process.env.CLICKHOUSE_USER || "default",
   password: process.env.CLICKHOUSE_PASSWORD || "",
 });
+
+// Charges et produits par RUBRIQUE du compte de résultat (R… / T…), et non
+// plus par classe de comptes (6/81/83… et 7/82/84…). Le préfixe de deux
+// lettres absorbe d'éventuelles subdivisions (RK1…).
+const CHARGES_SQL =
+  "sumIf(debit - credit, substring(rubrique, 1, 2) IN ({rubriquesCharges:Array(String)}))";
+const PRODUITS_SQL =
+  "sumIf(credit - debit, substring(rubrique, 1, 2) IN ({rubriquesProduits:Array(String)}))";
+const PARAMS_FLUX = { rubriquesCharges: RUBRIQUES_CHARGES, rubriquesProduits: RUBRIQUES_PRODUITS };
 
 function getClickhouseDbName(id: string): string {
   const cleanId = id.replace(/[^a-zA-Z0-9]/g, "_");
@@ -70,6 +107,7 @@ interface SoldesIntermediairesGestion {
 interface IndicateursFinanciers {
   chiffreAffaires: number;
   masseSalariale: number;
+  ratioMasseSalarialeCA: number; // (masse salariale / chiffre d'affaires) × 100
   resultatExploitation: number;
   resultatNet: number;
   soldeTresorerie: number;
@@ -86,6 +124,11 @@ interface IndicateursFinanciers {
   caTB: number; // Ventes de produits fabriqués
   caTC: number; // Travaux et services vendus
   caTD: number; // Production stockée
+  // Agrégats narratifs (onglet Bilan / tunnel de résultat)
+  subventions: number; // TG — subventions d'exploitation
+  produitsAdditionnels: number; // TE + TF + TG + TH + TI
+  totalAchats: number; // |RA + RB + RC + RD + RE + RF + RG + RH + RI + RJ|
+  impotResultat: number; // |RS| (impôts sur le résultat)
 }
 
 interface DataPoint {
@@ -103,6 +146,11 @@ interface DataPoint {
   // CA périodique — valeur du mois seul (sans cumul)
   chiffreAffairesPeriodique: number;
   chiffreAffairesPeriodiqueN1: number;
+  // Subventions d'exploitation (TG), cumulées et périodiques.
+  subventions: number;
+  subventionsN1: number;
+  subventionsPeriodique: number;
+  subventionsPeriodiqueN1: number;
   soldeTresorerie: number;
   soldeTresorerieN1: number;
   margeCommerciale: number;
@@ -199,7 +247,7 @@ async function recupererRubriquesParMois(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 4, 2) as period,
+        ${MOIS_SQL} as period,
         rubrique,
         sum(credit - debit) as solde
       FROM ${dbName}.grand_livre
@@ -243,12 +291,12 @@ async function recupererRubriquesParJour(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 1, 2) as period,
+        ${JOUR_SQL} as period,
         rubrique,
         sum(credit - debit) as solde
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND substring(date_transaction, 4, 2) = {monthFilter:String}
+        AND ${MOIS_SQL} = {monthFilter:String}
         AND rubrique IN ({rubriques:Array(String)})
       GROUP BY period, rubrique
       ORDER BY period
@@ -278,10 +326,11 @@ async function recupererRubriquesParJour(
 }
 
 // ============================================================================
-// CA COMPTES 70* — Somme directe credit-debit sur les comptes 70
+// CHIFFRE D'AFFAIRES — rubriques XB (TA + TB + TC + TD), crédit − débit.
+// (Anciennement les comptes 70* : la règle est désormais la rubrique.)
 // ============================================================================
 
-async function recupererCA70ParMois(
+async function recupererCAXBParMois(
   dbName: string,
   batchIds: string[],
 ): Promise<Map<string, number>> {
@@ -291,31 +340,31 @@ async function recupererCA70ParMois(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 4, 2) as period,
-        sum(credit - debit) as ca70
+        ${MOIS_SQL} as period,
+        sum(credit - debit) as caXB
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND startsWith(compte, '70')
+        AND rubrique IN ({xbRubriques:Array(String)})
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds },
+    query_params: { batchIds, xbRubriques: XB_RUBRIQUES },
     format: "JSONEachRow",
   });
 
   const rows = (await data.json()) as Array<{
     period: string;
-    ca70: string;
+    caXB: string;
   }>;
 
   for (const row of rows) {
-    result.set(row.period, parseFloat(row.ca70) || 0);
+    result.set(row.period, parseFloat(row.caXB) || 0);
   }
 
   return result;
 }
 
-async function recupererCA70ParJour(
+async function recupererCAXBParJour(
   dbName: string,
   batchIds: string[],
   monthFilter: string,
@@ -326,50 +375,53 @@ async function recupererCA70ParJour(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 1, 2) as period,
-        sum(credit - debit) as ca70
+        ${JOUR_SQL} as period,
+        sum(credit - debit) as caXB
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND substring(date_transaction, 4, 2) = {monthFilter:String}
-        AND startsWith(compte, '70')
+        AND ${MOIS_SQL} = {monthFilter:String}
+        AND rubrique IN ({xbRubriques:Array(String)})
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds, monthFilter },
+    query_params: { batchIds, monthFilter, xbRubriques: XB_RUBRIQUES },
     format: "JSONEachRow",
   });
 
   const rows = (await data.json()) as Array<{
     period: string;
-    ca70: string;
+    caXB: string;
   }>;
 
   for (const row of rows) {
-    result.set(row.period, parseFloat(row.ca70) || 0);
+    result.set(row.period, parseFloat(row.caXB) || 0);
   }
 
   return result;
 }
 
+// Trésorerie de la Synthèse = Total Trésorerie de l'onglet Trésorerie : somme
+// des (débit − crédit) sur ses rubriques (actif BS…, dépréciations, concours
+// bancaires DRA/DRB/DRC/DQ). Raisonnement par rubrique, plus par compte 52/57.
 async function recupererTresorerieParMois(
   dbName: string,
   batchIds: string[],
 ): Promise<Map<string, number>> {
   const result = new Map<string, number>();
   if (batchIds.length === 0) return result;
+  const refExpr = await bilanRefExpr(clickhouseClient, dbName);
 
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 4, 2) as period,
-        sum(CASE WHEN startsWith(compte, '52') THEN debit - credit ELSE 0 END) +
-        sum(CASE WHEN startsWith(compte, '57') THEN debit - credit ELSE 0 END) as solde_tresorerie
+        ${MOIS_SQL} as period,
+        sumIf(debit - credit, ${refExpr} IN ({rubriquesTresorerie:Array(String)})) as solde_tresorerie
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds },
+    query_params: { batchIds, rubriquesTresorerie: RUBRIQUES_TOTAL_TRESORERIE },
     format: "JSONEachRow",
   });
 
@@ -392,20 +444,20 @@ async function recupererTresorerieParJour(
 ): Promise<Map<string, number>> {
   const result = new Map<string, number>();
   if (batchIds.length === 0) return result;
+  const refExpr = await bilanRefExpr(clickhouseClient, dbName);
 
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 1, 2) as period,
-        sum(CASE WHEN startsWith(compte, '52') THEN debit - credit ELSE 0 END) +
-        sum(CASE WHEN startsWith(compte, '57') THEN debit - credit ELSE 0 END) as solde_tresorerie
+        ${JOUR_SQL} as period,
+        sumIf(debit - credit, ${refExpr} IN ({rubriquesTresorerie:Array(String)})) as solde_tresorerie
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND substring(date_transaction, 4, 2) = {monthFilter:String}
+        AND ${MOIS_SQL} = {monthFilter:String}
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds, monthFilter },
+    query_params: { batchIds, monthFilter, rubriquesTresorerie: RUBRIQUES_TOTAL_TRESORERIE },
     format: "JSONEachRow",
   });
 
@@ -422,10 +474,11 @@ async function recupererTresorerieParJour(
 }
 
 // ============================================================================
-// RECOUVREMENT - Comptes clients (41*, hors 418 et 419)
-// Créances Clients TTC = Somme des montants au débit des comptes 41* (hors 418/419)
-// Encaissements Clients TTC = Somme des montants au crédit des comptes 41* (hors 418/419)
+// RECOUVREMENT - Comptes clients (rubrique BI, hors 418 et 419)
+// Créances Clients TTC = solde des comptes, hors journaux de trésorerie
+// Encaissements Clients TTC = solde des comptes, journaux de trésorerie uniquement
 // Taux de recouvrement = (Encaissements Clients TTC / Créances Clients TTC) * 100
+// Définitions partagées : src/lib/reporting/creances.ts.
 // ============================================================================
 
 async function recupererRecouvrementParMois(
@@ -437,19 +490,23 @@ async function recupererRecouvrementParMois(
     { caTTCTotal: number; caEncaisseTTC: number }
   >();
   if (batchIds.length === 0) return result;
+  const [refExpr, journaux] = await Promise.all([
+    bilanRefExpr(clickhouseClient, dbName),
+    journauxTresorerie(clickhouseClient, dbName),
+  ]);
 
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 4, 2) as period,
-        sum(CASE WHEN startsWith(compte, '41') AND NOT startsWith(compte, '418') AND NOT startsWith(compte, '419') THEN debit ELSE 0 END) as ca_ttc_total,
-        sum(CASE WHEN startsWith(compte, '41') AND NOT startsWith(compte, '418') AND NOT startsWith(compte, '419') THEN credit ELSE 0 END) as ca_encaisse_ttc
+        ${MOIS_SQL} as period,
+        ${creancesTTCSql(refExpr)} as ca_ttc_total,
+        ${encaissementsTTCSql(refExpr)} as ca_encaisse_ttc
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds },
+    query_params: { batchIds, journauxTresorerie: journaux },
     format: "JSONEachRow",
   });
 
@@ -479,20 +536,24 @@ async function recupererRecouvrementParJour(
     { caTTCTotal: number; caEncaisseTTC: number }
   >();
   if (batchIds.length === 0) return result;
+  const [refExpr, journaux] = await Promise.all([
+    bilanRefExpr(clickhouseClient, dbName),
+    journauxTresorerie(clickhouseClient, dbName),
+  ]);
 
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 1, 2) as period,
-        sum(CASE WHEN startsWith(compte, '41') AND NOT startsWith(compte, '418') AND NOT startsWith(compte, '419') THEN debit ELSE 0 END) as ca_ttc_total,
-        sum(CASE WHEN startsWith(compte, '41') AND NOT startsWith(compte, '418') AND NOT startsWith(compte, '419') THEN credit ELSE 0 END) as ca_encaisse_ttc
+        ${JOUR_SQL} as period,
+        ${creancesTTCSql(refExpr)} as ca_ttc_total,
+        ${encaissementsTTCSql(refExpr)} as ca_encaisse_ttc
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND substring(date_transaction, 4, 2) = {monthFilter:String}
+        AND ${MOIS_SQL} = {monthFilter:String}
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds, monthFilter },
+    query_params: { batchIds, monthFilter, journauxTresorerie: journaux },
     format: "JSONEachRow",
   });
 
@@ -530,24 +591,29 @@ async function recupererCAParNature(
   batchIdsN1: string[],
   periodType?: string,
   selectedMonth?: string,
+  /** Premier mois « MM » de la fenêtre (cumulé) ; « 01 » par défaut. */
+  moisDebut = "01",
 ): Promise<CAParNatureItem[]> {
   // Construire le filtre de période
   let periodFilter = "";
   const baseParams: Record<string, unknown> = {};
 
   if (periodType === "month" && selectedMonth) {
-    periodFilter = `AND substring(date_transaction, 4, 2) = {monthFilter:String}`;
+    periodFilter = `AND ${MOIS_SQL} = {monthFilter:String}`;
     baseParams.monthFilter = selectedMonth;
   } else if (
     (periodType === "ytd" || periodType === "ytd-day") &&
     selectedMonth
   ) {
-    // "ytd" et "ytd-day" partagent le même filtre Jan → selectedMonth pour
-    // les agrégats totaux (Top 10, CA par nature). La différence porte sur
-    // la granularité de la chart principale.
-    periodFilter = `AND substring(date_transaction, 4, 2) <= {monthFilter:String}`;
+    // Cumulé : du mois de début (janvier par défaut) au mois de fin.
+    periodFilter = `AND ${MOIS_SQL} >= {debutFilter:String} AND ${MOIS_SQL} <= {monthFilter:String}`;
     baseParams.monthFilter = selectedMonth;
+    baseParams.debutFilter = moisDebut;
   }
+
+  // Le plan comptable fait autorité pour l'intitulé : le grand livre porte
+  // parfois une valeur générique (« Détail ») héritée du fichier source.
+  const plan = await planComptesMap(clickhouseClient, dbName);
 
   // Requête pour N
   const fetchComptes = async (batchIds: string[]): Promise<Map<string, { intitule: string; montant: number }>> => {
@@ -558,16 +624,16 @@ async function recupererCAParNature(
       query: `
         SELECT
           compte,
-          any(intitule_compte) as intitule_compte,
-          sum(credit - debit) as montant
+          anyIf(intitule_compte, intitule_compte != '') as intitule_compte,
+          sum(${CA_MONTANT_SQL}) as montant
         FROM ${dbName}.grand_livre
         WHERE batch_id IN ({batchIds:Array(String)})
-          AND rubrique = 'TC'
+          AND ${PRODUITS_PERIMETRE_SQL}
           ${periodFilter}
         GROUP BY compte
         ORDER BY montant DESC
       `,
-      query_params: { ...baseParams, batchIds },
+      query_params: { ...baseParams, batchIds, produitsRubriques: PRODUITS_RUBRIQUES },
       format: "JSONEachRow",
     });
 
@@ -579,7 +645,7 @@ async function recupererCAParNature(
 
     for (const row of rows) {
       result.set(row.compte, {
-        intitule: row.intitule_compte || row.compte,
+        intitule: intituleCompte(plan, row.compte, row.intitule_compte || row.compte),
         montant: parseFloat(row.montant) || 0,
       });
     }
@@ -607,9 +673,7 @@ async function recupererCAParNature(
     const variation =
       montantN1 !== 0
         ? ((montantN - montantN1) / Math.abs(montantN1)) * 100
-        : montantN !== 0
-          ? 100
-          : 0;
+        : Math.sign(montantN) * 100;
 
     items.push({
       compte,
@@ -643,24 +707,36 @@ async function recupererTop10Clients(
   periodType?: string,
   selectedMonth?: string,
   assujettiTVA: boolean = true,
+  /** Premier mois « MM » de la fenêtre (cumulé) ; « 01 » par défaut. */
+  moisDebut = "01",
 ): Promise<TopClient[]> {
   if (batchIds.length === 0) return [];
+  // Rubrique bilan (schéma fusionné ou d'origine) et journaux de trésorerie.
+  const [refExpr, journaux] = await Promise.all([
+    bilanRefExpr(clickhouseClient, dbName),
+    journauxTresorerie(clickhouseClient, dbName),
+  ]);
 
   // Construire le filtre de période selon le mode sélectionné
   // date_transaction format: DD/MM/YYYY
   let periodFilter = "";
-  const queryParams: Record<string, unknown> = { batchIds };
+  const queryParams: Record<string, unknown> = {
+    batchIds,
+    caRubriques: CA_RUBRIQUES,
+    journauxTresorerie: journaux,
+  };
 
   if (periodType === "month" && selectedMonth) {
-    periodFilter = `AND substring(date_transaction, 4, 2) = {monthFilter:String}`;
+    periodFilter = `AND ${MOIS_SQL} = {monthFilter:String}`;
     queryParams.monthFilter = selectedMonth;
   } else if (
     (periodType === "ytd" || periodType === "ytd-day") &&
     selectedMonth
   ) {
-    // "ytd-day" agrège comme "ytd" (Jan → mois sélectionné) pour le Top 10.
-    periodFilter = `AND substring(date_transaction, 4, 2) <= {monthFilter:String}`;
+    // Cumulé : du mois de début (janvier par défaut) au mois de fin.
+    periodFilter = `AND ${MOIS_SQL} >= {debutFilter:String} AND ${MOIS_SQL} <= {monthFilter:String}`;
     queryParams.monthFilter = selectedMonth;
+    queryParams.debutFilter = moisDebut;
   }
 
   let rows: Array<{ numero_client: string; nom_client: string; ca_client: string }>;
@@ -668,7 +744,7 @@ async function recupererTop10Clients(
 
   if (assujettiTVA) {
     // ============================================================
-    // ASSUJETTI TVA : CA basé sur rubrique TC (comptes 70*, CA HT)
+    // ASSUJETTI TVA : CA HT par rubrique (TA à TD + TG, et le 4495)
     // Rapprochement numero_piece + date_transaction pour trouver le tiers
     // ============================================================
     const data = await clickhouseClient.query({
@@ -677,24 +753,54 @@ async function recupererTop10Clients(
           SELECT
             numero_piece,
             date_transaction,
-            (credit - debit) AS montant_ht
+            ${CA_MONTANT_SQL} AS montant_ht
           FROM ${dbName}.grand_livre
           WHERE batch_id IN ({batchIds:Array(String)})
-            AND rubrique = 'TC'
+            AND ${CA_VENTES_SQL}
             ${periodFilter}
+        ),
+        -- Subventions à recevoir (4495*) : contrairement à une vente, le tiers
+        -- (l'organisme financeur) est porté par la ligne elle-même. Aucun
+        -- rapprochement par pièce n'est donc nécessaire — et il échouerait,
+        -- ces écritures n'ayant pas de ligne client 41*.
+        subventions AS (
+          SELECT
+            if(n_tiers != '', n_tiers, compte) AS n_tiers,
+            if(intitule_tiers != '', intitule_tiers, 'Subventions à recevoir') AS intitule_tiers,
+            ${CA_MONTANT_SQL} AS montant_ht
+          FROM ${dbName}.grand_livre
+          WHERE batch_id IN ({batchIds:Array(String)})
+            AND ${CA_EST_SUBVENTION_SQL}
+            ${periodFilter}
+        ),
+        -- Un seul tiers client par (pièce, date) pour éviter le fan-out de
+        -- jointure : sans le DISTINCT, une pièce portant plusieurs lignes avec
+        -- tiers (lignes 411 multiples, TVA, produits…) dupliquait montant_ht.
+        -- On ne retient que les lignes clients (rubrique BI hors 418/419),
+        -- seules porteuses légitimes du tiers d'une vente.
+        tiers_piece AS (
+          SELECT DISTINCT
+            numero_piece,
+            date_transaction,
+            n_tiers,
+            intitule_tiers
+          FROM ${dbName}.grand_livre
+          WHERE batch_id IN ({batchIds:Array(String)})
+            AND ${perimetreClientsSql(refExpr)}
+            AND n_tiers != ''
+            AND intitule_tiers != ''
         ),
         correspondances AS (
           SELECT
-            c.n_tiers,
-            c.intitule_tiers,
+            t.n_tiers,
+            t.intitule_tiers,
             v.montant_ht
           FROM ventes_ht v
-          INNER JOIN ${dbName}.grand_livre c
-            ON c.numero_piece = v.numero_piece
-            AND c.date_transaction = v.date_transaction
-            AND c.batch_id IN ({batchIds:Array(String)})
-            AND c.n_tiers != ''
-            AND c.intitule_tiers != ''
+          INNER JOIN tiers_piece t
+            ON t.numero_piece = v.numero_piece
+            AND t.date_transaction = v.date_transaction
+          UNION ALL
+          SELECT n_tiers, intitule_tiers, montant_ht FROM subventions
         )
         SELECT
           n_tiers AS numero_client,
@@ -702,6 +808,11 @@ async function recupererTop10Clients(
           sum(montant_ht) AS ca_client
         FROM correspondances
         GROUP BY n_tiers, intitule_tiers
+        -- Seuls les clients ayant réellement contribué au chiffre d'affaires
+        -- figurent au classement : les comptes techniques (consignes, stocks
+        -- outils…) ressortent à zéro ou en négatif et n'ont pas leur place
+        -- dans un « Top clients ».
+        HAVING ca_client > 0
         ORDER BY ca_client DESC
         LIMIT 10
       `,
@@ -712,10 +823,10 @@ async function recupererTop10Clients(
 
     const totalQuery = await clickhouseClient.query({
       query: `
-        SELECT sum(credit - debit) as ca_total
+        SELECT sum(${CA_MONTANT_SQL}) as ca_total
         FROM ${dbName}.grand_livre
         WHERE batch_id IN ({batchIds:Array(String)})
-          AND rubrique = 'TC'
+          AND ${CA_PERIMETRE_SQL}
           ${periodFilter}
       `,
       query_params: queryParams,
@@ -725,24 +836,23 @@ async function recupererTop10Clients(
     caTotal = parseFloat(totalRows[0]?.ca_total) || 0;
   } else {
     // ============================================================
-    // NON ASSUJETTI TVA : CA basé sur comptes 41* (clients, TTC)
-    // CA d'un client = somme des débits du compte 411XXXX du tiers
-    // Pas de rapprochement nécessaire : chaque 411XXXX est un tiers
+    // NON ASSUJETTI TVA : CA d'un client = Créances Clients TTC, comme
+    // le KPI (solde BI hors 418/419 + 4495, hors journaux de trésorerie).
+    // Pas de rapprochement nécessaire : chaque ligne client porte son tiers.
     // ============================================================
     const data = await clickhouseClient.query({
       query: `
         SELECT
           n_tiers AS numero_client,
           intitule_tiers AS nom_client,
-          sum(debit) AS ca_client
+          ${creancesTTCSql(refExpr)} AS ca_client
         FROM ${dbName}.grand_livre
         WHERE batch_id IN ({batchIds:Array(String)})
-          AND startsWith(compte, '41')
-          AND NOT startsWith(compte, '418')
-          AND NOT startsWith(compte, '419')
+          AND ${perimetreCreancesSql(refExpr)}
           AND n_tiers != ''
           ${periodFilter}
         GROUP BY n_tiers, intitule_tiers
+        HAVING ca_client > 0
         ORDER BY ca_client DESC
         LIMIT 10
       `,
@@ -753,12 +863,11 @@ async function recupererTop10Clients(
 
     const totalQuery = await clickhouseClient.query({
       query: `
-        SELECT sum(debit) as ca_total
+        SELECT ${creancesTTCSql(refExpr)} as ca_total
         FROM ${dbName}.grand_livre
         WHERE batch_id IN ({batchIds:Array(String)})
-          AND startsWith(compte, '41')
-          AND NOT startsWith(compte, '418')
-          AND NOT startsWith(compte, '419')
+          AND ${perimetreCreancesSql(refExpr)}
+          AND n_tiers != ''
           ${periodFilter}
       `,
       query_params: queryParams,
@@ -794,16 +903,16 @@ async function recupererFluxParMois(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 4, 2) as period,
-        sum(CASE WHEN startsWith(compte, '6') THEN debit - credit ELSE 0 END) as charges,
-        sum(CASE WHEN startsWith(compte, '7') THEN credit - debit ELSE 0 END) as produits,
+        ${MOIS_SQL} as period,
+        ${CHARGES_SQL} as charges,
+        ${PRODUITS_SQL} as produits,
         count(*) as nb_transactions
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds },
+    query_params: { batchIds, ...PARAMS_FLUX },
     format: "JSONEachRow",
   });
 
@@ -841,17 +950,17 @@ async function recupererFluxParJour(
   const data = await clickhouseClient.query({
     query: `
       SELECT 
-        substring(date_transaction, 1, 2) as period,
-        sum(CASE WHEN startsWith(compte, '6') THEN debit - credit ELSE 0 END) as charges,
-        sum(CASE WHEN startsWith(compte, '7') THEN credit - debit ELSE 0 END) as produits,
+        ${JOUR_SQL} as period,
+        ${CHARGES_SQL} as charges,
+        ${PRODUITS_SQL} as produits,
         count(*) as nb_transactions
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND substring(date_transaction, 4, 2) = {monthFilter:String}
+        AND ${MOIS_SQL} = {monthFilter:String}
       GROUP BY period
       ORDER BY period
     `,
-    query_params: { batchIds, monthFilter },
+    query_params: { batchIds, monthFilter, ...PARAMS_FLUX },
     format: "JSONEachRow",
   });
 
@@ -977,12 +1086,16 @@ function calculerIndicateursPeriode(
   const tauxRecouvrement =
     caTTCTotalSum !== 0 ? (caEncaisseTTCSum / caTTCTotalSum) * 100 : 0;
 
-  // CA : comptes 70* (XB) si assujetti TVA, comptes 41* (débits) sinon
+  // CA : rubriques XB si assujetti TVA, créances clients TTC (rubrique BI) sinon
   const chiffreAffaires = assujettiTVA ? sig.XB : caTTCTotalSum;
 
   return {
     chiffreAffaires,
     masseSalariale: Math.abs(rubriquesAgregees.RK),
+    ratioMasseSalarialeCA:
+      chiffreAffaires !== 0
+        ? (Math.abs(rubriquesAgregees.RK) / chiffreAffaires) * 100
+        : 0,
     resultatExploitation: sig.XE,
     resultatNet: sig.XI,
     soldeTresorerie: tresorerieTotal,
@@ -999,11 +1112,33 @@ function calculerIndicateursPeriode(
     caTB: rubriquesAgregees.TB,
     caTC: rubriquesAgregees.TC,
     caTD: rubriquesAgregees.TD,
+    // Agrégats narratifs (onglet Bilan / tunnel de résultat)
+    subventions: rubriquesAgregees.TG,
+    produitsAdditionnels:
+      rubriquesAgregees.TE +
+      rubriquesAgregees.TF +
+      rubriquesAgregees.TG +
+      rubriquesAgregees.TH +
+      rubriquesAgregees.TI,
+    totalAchats: Math.abs(
+      rubriquesAgregees.RA +
+        rubriquesAgregees.RB +
+        rubriquesAgregees.RC +
+        rubriquesAgregees.RD +
+        rubriquesAgregees.RE +
+        rubriquesAgregees.RF +
+        rubriquesAgregees.RG +
+        rubriquesAgregees.RH +
+        rubriquesAgregees.RI +
+        rubriquesAgregees.RJ,
+    ),
+    impotResultat: Math.abs(rubriquesAgregees.RS),
   };
 }
 
+// N-1 nul : ±100 % selon le signe de N (de 0 à −1 est une baisse).
 const calculerVariation = (n: number, n1: number): number =>
-  n1 !== 0 ? ((n - n1) / Math.abs(n1)) * 100 : n !== 0 ? 100 : 0;
+  n1 !== 0 ? ((n - n1) / Math.abs(n1)) * 100 : Math.sign(n) * 100;
 
 export async function GET(
   req: NextRequest,
@@ -1017,14 +1152,16 @@ export async function GET(
 
     const { id } = await params;
     const { searchParams } = new URL(req.url);
-    const year =
+    const anneeDemandee =
       searchParams.get("year") || new Date().getFullYear().toString();
     const periodType = searchParams.get("periodType") || "year";
-    const selectedMonth = searchParams.get("month");
+    const moisDemande = searchParams.get("month");
+    // Mois de début de la fenêtre (curseur de période) ; janvier par défaut.
+    const debutDemande = searchParams.get("startMonth");
 
     const client = await prisma.client.findUnique({
       where: { id },
-      select: { id: true, name: true, companyId: true, assujettiTVA: true },
+      select: { id: true, name: true, companyId: true, assujettiTVA: true, excludeManualEntries: true },
     });
 
     if (!client) {
@@ -1037,8 +1174,30 @@ export async function GET(
         { status: 403 },
       );
     }
+    const acces = await accesReporting(id, session.user);
+    if (acces instanceof NextResponse) return acces;
 
     const dbName = getClickhouseDbName(id);
+
+    // Années disponibles : celles d'un reporting importé (début de période),
+    // jamais une année sans import, même si elle porte des saisies.
+    const availableYearsData = await prisma.comptablePeriod.findMany({
+      where: { clientId: id },
+      select: { periodStart: true },
+      distinct: ["periodStart"],
+    });
+    const availableYears = [
+      ...new Set(
+        availableYearsData.map((p) => p.periodStart.getUTCFullYear().toString()),
+      ),
+    ].sort((a, b) => parseInt(b) - parseInt(a));
+
+    // Année demandée sans reporting : on se cale sur la plus récente ; l'écran
+    // aligne son filtre sur l'année renvoyée.
+    const year =
+      availableYears.length === 0 || availableYears.includes(anneeDemandee)
+        ? anneeDemandee
+        : availableYears[0];
     const yearN = parseInt(year);
     const yearN1 = yearN - 1;
 
@@ -1074,25 +1233,38 @@ export async function GET(
       select: { batchId: true },
     });
 
-    // Années disponibles
-    const availableYearsData = await prisma.comptablePeriod.findMany({
-      where: { clientId: id },
-      select: { periodStart: true },
-      distinct: ["periodStart"],
-    });
+    // N-1 sans reporting : comparaison affichée « non disponible », pas 0.
+    const anneeN1Disponible = postgresPeriodsN1.length > 0;
 
-    const availableYears = [
-      ...new Set(
-        availableYearsData.map((p) => p.periodStart.getFullYear().toString()),
-      ),
-    ].sort((a, b) => parseInt(b) - parseInt(a));
+    // Mois couverts par le reporting de l'année (période saisie à l'import).
+    // Seuls ces mois se choisissent ; un mois demandé hors reporting devient le
+    // dernier mois couvert, et la fenêtre « Année » s'arrête à ce mois.
+    const moisDisponibles = moisCouverts(postgresPeriodsData);
+    const premierMois =
+      moisDisponibles.length > 0 ? parseInt(moisDisponibles[0]) : 1;
+    const dernierMois =
+      moisDisponibles.length > 0
+        ? parseInt(moisDisponibles[moisDisponibles.length - 1])
+        : 12;
+    const moisNormalise = moisDemande ? moisDemande.padStart(2, "0") : null;
+    const selectedMonth =
+      moisNormalise &&
+      moisDisponibles.length > 0 &&
+      !moisDisponibles.includes(moisNormalise)
+        ? String(dernierMois).padStart(2, "0")
+        : moisNormalise;
 
-    const batchIds = postgresPeriodsData
-      .map((p) => p.batchId)
-      .filter((b): b is string => !!b);
-    const batchIdsN1 = postgresPeriodsN1
-      .map((p) => p.batchId)
-      .filter((b): b is string => !!b);
+    // Inclut le batch des lignes saisies manuellement (année N / N-1) pour que
+    // le reporting les agrège comme les lignes uploadées — sauf si le client a
+    // activé l'exclusion des saisies.
+    const batchIds = [
+      ...postgresPeriodsData.map((p) => p.batchId).filter((b): b is string => !!b),
+      ...(client.excludeManualEntries ? [] : [manualBatchId(id, yearN)]),
+    ];
+    const batchIdsN1 = [
+      ...postgresPeriodsN1.map((p) => p.batchId).filter((b): b is string => !!b),
+      ...(client.excludeManualEntries ? [] : [manualBatchId(id, yearN1)]),
+    ];
 
     const monthNames = [
       "Jan",
@@ -1163,12 +1335,12 @@ export async function GET(
         batchIdsN1,
         selectedMonth,
       );
-      const ca70ParJourN = await recupererCA70ParJour(
+      const caXBParJourN = await recupererCAXBParJour(
         dbName,
         batchIds,
         selectedMonth,
       );
-      const ca70ParJourN1 = await recupererCA70ParJour(
+      const caXBParJourN1 = await recupererCAXBParJour(
         dbName,
         batchIdsN1,
         selectedMonth,
@@ -1180,37 +1352,57 @@ export async function GET(
       let cumulativeCaTTCN = 0;
       let cumulativeCaEncaisseN = 0;
       let cumulativeCaTTCN1 = 0;
-      let cumulativeCA70N = 0;
-      let cumulativeCA70N1 = 0;
+      let cumulativeCAXBN = 0;
+      let cumulativeCAXBN1 = 0;
+      let cumulTGN = 0;
+      let cumulTGN1 = 0;
       let cumulativeCaEncaisseN1 = 0;
+      // Charges et produits de janvier au mois précédent (courbe cumulée).
+      const baselineFlux = { charges: 0, produits: 0 };
 
-      // Baseline : en mode "ytd-day", on pré-charge le cumul des mois
-      // précédents (Jan → selectedMonth-1) dans les compteurs cumulatifs
-      // avant d'attaquer la boucle journalière. Ainsi, le premier jour du
-      // mois sélectionné démarre au cumul de fin de mois précédent.
-      if (periodType === "ytd-day" && monthNum > 1) {
-        const [
-          ca70ParMoisBaseN,
-          ca70ParMoisBaseN1,
-          recouvrementParMoisBaseN,
-          recouvrementParMoisBaseN1,
-          tresorerieParMoisBaseN,
-          tresorerieParMoisBaseN1,
-          fluxParMoisBaseN,
-        ] = await Promise.all([
-          recupererCA70ParMois(dbName, batchIds),
-          recupererCA70ParMois(dbName, batchIdsN1),
-          recupererRecouvrementParMois(dbName, batchIds),
-          recupererRecouvrementParMois(dbName, batchIdsN1),
-          recupererTresorerieParMois(dbName, batchIds),
-          recupererTresorerieParMois(dbName, batchIdsN1),
-          recupererFluxParMois(dbName, batchIds),
-        ]);
+      // Agrégats MENSUELS des deux exercices : point de départ des courbes
+      // cumulées et base des indicateurs, qui portent sur des mois entiers.
+      const [
+        rubriquesParMoisBaseN,
+        rubriquesParMoisBaseN1,
+        caXBParMoisBaseN,
+        caXBParMoisBaseN1,
+        recouvrementParMoisBaseN,
+        recouvrementParMoisBaseN1,
+        tresorerieParMoisBaseN,
+        tresorerieParMoisBaseN1,
+        fluxParMoisBaseN,
+      ] = await Promise.all([
+        recupererRubriquesParMois(dbName, batchIds),
+        recupererRubriquesParMois(dbName, batchIdsN1),
+        recupererCAXBParMois(dbName, batchIds),
+        recupererCAXBParMois(dbName, batchIdsN1),
+        recupererRecouvrementParMois(dbName, batchIds),
+        recupererRecouvrementParMois(dbName, batchIdsN1),
+        recupererTresorerieParMois(dbName, batchIds),
+        recupererTresorerieParMois(dbName, batchIdsN1),
+        recupererFluxParMois(dbName, batchIds),
+      ]);
+      const moisAvant = Array.from({ length: monthNum - 1 }, (_, i) =>
+        String(i + 1).padStart(2, "0"),
+      );
 
-        for (let m = 1; m < monthNum; m++) {
-          const mStr = m.toString().padStart(2, "0");
-          cumulativeCA70N += ca70ParMoisBaseN.get(mStr) || 0;
-          cumulativeCA70N1 += ca70ParMoisBaseN1.get(mStr) || 0;
+      // La trésorerie est un SOLDE : en périodique comme en cumulé, le premier
+      // jour du mois part du solde de fin du mois précédent.
+      for (const mStr of moisAvant) {
+        cumulativeTresoN += tresorerieParMoisBaseN.get(mStr) || 0;
+        cumulativeTresoN1 += tresorerieParMoisBaseN1.get(mStr) || 0;
+      }
+
+      // Cumulé (ytd-day) : les autres courbes partent du cumul de janvier au
+      // mois précédent, pour que le premier jour démarre au cumul de fin de
+      // mois précédent.
+      if (periodType === "ytd-day") {
+        for (const mStr of moisAvant) {
+          cumulativeCAXBN += caXBParMoisBaseN.get(mStr) || 0;
+          cumulativeCAXBN1 += caXBParMoisBaseN1.get(mStr) || 0;
+          cumulTGN += rubriquesParMoisBaseN.get(mStr)?.TG || 0;
+          cumulTGN1 += rubriquesParMoisBaseN1.get(mStr)?.TG || 0;
           const rN = recouvrementParMoisBaseN.get(mStr);
           if (rN) {
             cumulativeCaTTCN += rN.caTTCTotal;
@@ -1221,10 +1413,12 @@ export async function GET(
             cumulativeCaTTCN1 += rN1.caTTCTotal;
             cumulativeCaEncaisseN1 += rN1.caEncaisseTTC;
           }
-          cumulativeTresoN += tresorerieParMoisBaseN.get(mStr) || 0;
-          cumulativeTresoN1 += tresorerieParMoisBaseN1.get(mStr) || 0;
           const fN = fluxParMoisBaseN.get(mStr);
-          if (fN) cumulativeBalanceN += fN.produits - fN.charges;
+          if (fN) {
+            cumulativeBalanceN += fN.produits - fN.charges;
+            baselineFlux.charges += fN.charges;
+            baselineFlux.produits += fN.produits;
+          }
         }
       }
 
@@ -1240,6 +1434,8 @@ export async function GET(
 
         const sigN = calculerSIG(rubriquesN);
         const sigN1 = calculerSIG(rubriquesN1Jour);
+        cumulTGN += rubriquesN.TG;
+        cumulTGN1 += rubriquesN1Jour.TG;
 
         const tresoJourN = tresorerieParJourN.get(dayStr) || 0;
         const tresoJourN1 = tresorerieParJourN1.get(dayStr) || 0;
@@ -1269,11 +1465,11 @@ export async function GET(
         cumulativeCaTTCN1 += recouvrementN1Jour.caTTCTotal;
         cumulativeCaEncaisseN1 += recouvrementN1Jour.caEncaisseTTC;
 
-        // CA comptes 70* — valeurs journalières (périodique) et cumulées
-        const ca70JourN = ca70ParJourN.get(dayStr) || 0;
-        const ca70JourN1 = ca70ParJourN1.get(dayStr) || 0;
-        cumulativeCA70N += ca70JourN;
-        cumulativeCA70N1 += ca70JourN1;
+        // CA (rubriques XB) — valeurs journalières (périodique) et cumulées
+        const caXBJourN = caXBParJourN.get(dayStr) || 0;
+        const caXBJourN1 = caXBParJourN1.get(dayStr) || 0;
+        cumulativeCAXBN += caXBJourN;
+        cumulativeCAXBN1 += caXBJourN1;
 
         const tauxRecouvrementN =
           cumulativeCaTTCN !== 0
@@ -1293,10 +1489,14 @@ export async function GET(
           resultat: resultatN,
           cumulativeBalance: cumulativeBalanceN,
           nbTransactions: fluxN.nbTransactions,
-          chiffreAffaires: cumulativeCA70N,
-          chiffreAffairesN1: cumulativeCA70N1,
-          chiffreAffairesPeriodique: ca70JourN,
-          chiffreAffairesPeriodiqueN1: ca70JourN1,
+          chiffreAffaires: cumulativeCAXBN,
+          chiffreAffairesN1: cumulativeCAXBN1,
+          subventions: cumulTGN,
+          subventionsN1: cumulTGN1,
+          subventionsPeriodique: rubriquesN.TG,
+          subventionsPeriodiqueN1: rubriquesN1Jour.TG,
+          chiffreAffairesPeriodique: caXBJourN,
+          chiffreAffairesPeriodiqueN1: caXBJourN1,
           soldeTresorerie: cumulativeTresoN,
           soldeTresorerieN1: cumulativeTresoN1,
           margeCommerciale: sigN.XA,
@@ -1308,24 +1508,56 @@ export async function GET(
         });
       }
 
-      periodsToIncludeN = chartData.map((d) => d.periodNumber);
+      // Indicateurs sur des mois entiers, comme l'annonce le filtre : le mois
+      // choisi (périodique) ou janvier → ce mois (cumulé). Même fenêtre pour
+      // N-1. La trésorerie, un solde, va toujours de janvier à la fin du mois.
+      const moisJusquA = [...moisAvant, selectedMonth];
+      periodsToIncludeN =
+        periodType === "ytd-day" ? moisJusquA : [selectedMonth];
       periodsToIncludeN1 = periodsToIncludeN;
 
       const indicateursN = calculerIndicateursPeriode(
-        rubriquesParJourN,
-        tresorerieParJourN,
-        recouvrementParJourN,
+        rubriquesParMoisBaseN,
+        tresorerieParMoisBaseN,
+        recouvrementParMoisBaseN,
         periodsToIncludeN,
         client.assujettiTVA,
       );
       const indicateursN1 = calculerIndicateursPeriode(
-        rubriquesParJourN1,
-        tresorerieParJourN1,
-        recouvrementParJourN1,
+        rubriquesParMoisBaseN1,
+        tresorerieParMoisBaseN1,
+        recouvrementParMoisBaseN1,
         periodsToIncludeN1,
         client.assujettiTVA,
       );
+      const soldeAuMois = (parMois: Map<string, number>) =>
+        moisJusquA.reduce((s, m) => s + (parMois.get(m) || 0), 0);
+      indicateursN.soldeTresorerie = soldeAuMois(tresorerieParMoisBaseN);
+      indicateursN1.soldeTresorerie = soldeAuMois(tresorerieParMoisBaseN1);
 
+      // A3 — Harmonisation CA : pour un assujetti TVA, le KPI "Chiffre
+      // d'affaires" reprend le CA des rubriques XB (dernier point cumulé de la
+      // courbe) au lieu de XB, afin que KPI / narration Bilan / tendance
+      // affichent strictement la même valeur.
+      if (client.assujettiTVA && chartData.length > 0) {
+        const lastCA = chartData[chartData.length - 1];
+        indicateursN.chiffreAffaires = lastCA.chiffreAffaires;
+        indicateursN1.chiffreAffaires = lastCA.chiffreAffairesN1;
+        // Ratio masse salariale / CA recalculé sur le CA harmonisé.
+        indicateursN.ratioMasseSalarialeCA =
+          indicateursN.chiffreAffaires !== 0
+            ? (indicateursN.masseSalariale / indicateursN.chiffreAffaires) * 100
+            : 0;
+        indicateursN1.ratioMasseSalarialeCA =
+          indicateursN1.chiffreAffaires !== 0
+            ? (indicateursN1.masseSalariale / indicateursN1.chiffreAffaires) *
+              100
+            : 0;
+      }
+
+      // A4 — Le taux de recouvrement utilise partout la même formule
+      // (encaissements / créances). NB : sa variation ci-dessous est un delta
+      // en POINTS (pas en %), et n'est pas affichée côté UI.
       const variations = {
         chiffreAffaires: calculerVariation(
           indicateursN.chiffreAffaires,
@@ -1334,6 +1566,10 @@ export async function GET(
         masseSalariale: calculerVariation(
           indicateursN.masseSalariale,
           indicateursN1.masseSalariale,
+        ),
+        ratioMasseSalarialeCA: calculerVariation(
+          indicateursN.ratioMasseSalarialeCA,
+          indicateursN1.ratioMasseSalarialeCA,
         ),
         resultatExploitation: calculerVariation(
           indicateursN.resultatExploitation,
@@ -1366,6 +1602,10 @@ export async function GET(
         ),
         tauxRecouvrement:
           indicateursN.tauxRecouvrement - indicateursN1.tauxRecouvrement,
+        subventions: calculerVariation(
+          indicateursN.subventions,
+          indicateursN1.subventions,
+        ),
         caTA: calculerVariation(indicateursN.caTA, indicateursN1.caTA),
         caTB: calculerVariation(indicateursN.caTB, indicateursN1.caTB),
         caTC: calculerVariation(indicateursN.caTC, indicateursN1.caTC),
@@ -1389,13 +1629,16 @@ export async function GET(
       // CA par Nature — détail des comptes TC
       const caParNature = await recupererCAParNature(dbName, batchIds, batchIdsN1, periodType, selectedMonth ?? undefined);
 
-      return NextResponse.json({
+      return NextResponse.json(filtrerReponse({
         client: { id: client.id, name: client.name, assujettiTVA: client.assujettiTVA },
         year,
         yearN1: yearN1.toString(),
         periodType,
         selectedMonth,
-        availableYears: availableYears.length > 0 ? availableYears : [year],
+        availableYears,
+        moisDisponibles,
+        anneeN1Disponible,
+        baselineFlux,
         chartData,
         periods,
         totals: {
@@ -1409,7 +1652,7 @@ export async function GET(
         },
         topClients,
         caParNature,
-      });
+      }, CHAMPS_REPORTING, acces.masques));
     }
 
     // ========================================================================
@@ -1437,8 +1680,8 @@ export async function GET(
       dbName,
       batchIdsN1,
     );
-    const ca70ParMoisN = await recupererCA70ParMois(dbName, batchIds);
-    const ca70ParMoisN1 = await recupererCA70ParMois(dbName, batchIdsN1);
+    const caXBParMoisN = await recupererCAXBParMois(dbName, batchIds);
+    const caXBParMoisN1 = await recupererCAXBParMois(dbName, batchIdsN1);
 
     let cumulativeBalance = 0;
     let cumulativeTresorerieN = 0;
@@ -1447,14 +1690,40 @@ export async function GET(
     let cumulativeCaEncaisseN = 0;
     let cumulativeCaTTCN1 = 0;
     let cumulativeCaEncaisseN1 = 0;
-    let cumulativeCA70N = 0;
-    let cumulativeCA70N1 = 0;
+    let cumulativeCAXBN = 0;
+    let cumulativeCAXBN1 = 0;
+    let cumulTGN = 0;
+    let cumulTGN1 = 0;
 
-    const endMonth =
-      periodType === "ytd" && selectedMonth ? parseInt(selectedMonth) : 12;
+    // Fin de fenêtre : le mois choisi (cumulé) ou, en granularité Année, le
+    // dernier mois couvert par le reporting — jamais au-delà de l'import.
+    const endMonth = Math.min(
+      periodType === "ytd" && selectedMonth ? parseInt(selectedMonth) : 12,
+      dernierMois,
+    );
+    // Début de fenêtre (curseur) : les FLUX et leurs cumuls partent de ce mois ;
+    // la trésorerie, un solde, part toujours de janvier.
+    const debutFenetre = Math.min(
+      periodType === "ytd" ? moisDebutFenetre(debutDemande, moisDisponibles) : 1,
+      endMonth,
+    );
+    const moisDebutStr = String(debutFenetre).padStart(2, "0");
 
     for (let m = 1; m <= 12; m++) {
       const monthStr = m.toString().padStart(2, "0");
+
+      // Les cumuls de flux repartent du mois de début de la fenêtre.
+      if (m === debutFenetre && debutFenetre > 1) {
+        cumulativeBalance = 0;
+        cumulativeCaTTCN = 0;
+        cumulativeCaEncaisseN = 0;
+        cumulativeCaTTCN1 = 0;
+        cumulativeCaEncaisseN1 = 0;
+        cumulativeCAXBN = 0;
+        cumulativeCAXBN1 = 0;
+        cumulTGN = 0;
+        cumulTGN1 = 0;
+      }
 
       const rubriquesN = rubriquesParMoisN.get(monthStr) || {
         ...RUBRIQUES_VIDES,
@@ -1465,6 +1734,8 @@ export async function GET(
 
       const sigN = calculerSIG(rubriquesN);
       const sigN1 = calculerSIG(rubriquesN1Mois);
+      cumulTGN += rubriquesN.TG;
+      cumulTGN1 += rubriquesN1Mois.TG;
 
       const tresoMoisN = tresorerieParMoisN.get(monthStr) || 0;
       const tresoMoisN1 = tresorerieParMoisN1.get(monthStr) || 0;
@@ -1494,11 +1765,11 @@ export async function GET(
       cumulativeCaTTCN1 += recouvrementN1Mois.caTTCTotal;
       cumulativeCaEncaisseN1 += recouvrementN1Mois.caEncaisseTTC;
 
-      // CA comptes 70* — valeurs mensuelles (périodique) et cumulées (YTD)
-      const ca70MoisN = ca70ParMoisN.get(monthStr) || 0;
-      const ca70MoisN1 = ca70ParMoisN1.get(monthStr) || 0;
-      cumulativeCA70N += ca70MoisN;
-      cumulativeCA70N1 += ca70MoisN1;
+      // CA (rubriques XB) — valeurs mensuelles (périodique) et cumulées (YTD)
+      const caXBMoisN = caXBParMoisN.get(monthStr) || 0;
+      const caXBMoisN1 = caXBParMoisN1.get(monthStr) || 0;
+      cumulativeCAXBN += caXBMoisN;
+      cumulativeCAXBN1 += caXBMoisN1;
 
       const tauxRecouvrementN =
         cumulativeCaTTCN !== 0
@@ -1519,11 +1790,15 @@ export async function GET(
         cumulativeBalance,
         nbTransactions: fluxN.nbTransactions,
         // CA cumulé YTD (compat existante)
-        chiffreAffaires: cumulativeCA70N,
-        chiffreAffairesN1: cumulativeCA70N1,
+        chiffreAffaires: cumulativeCAXBN,
+        chiffreAffairesN1: cumulativeCAXBN1,
         // CA périodique (valeur du mois seul) — utilisé par le mode Périodique
-        chiffreAffairesPeriodique: ca70MoisN,
-        chiffreAffairesPeriodiqueN1: ca70MoisN1,
+        subventions: cumulTGN,
+        subventionsN1: cumulTGN1,
+        subventionsPeriodique: rubriquesN.TG,
+        subventionsPeriodiqueN1: rubriquesN1Mois.TG,
+        chiffreAffairesPeriodique: caXBMoisN,
+        chiffreAffairesPeriodiqueN1: caXBMoisN1,
         soldeTresorerie: cumulativeTresorerieN,
         soldeTresorerieN1: cumulativeTresorerieN1,
         margeCommerciale: sigN.XA,
@@ -1535,13 +1810,21 @@ export async function GET(
       });
     }
 
-    // Filtrage YTD
-    if (periodType === "ytd" && selectedMonth) {
-      chartData = chartData.filter((d) => parseInt(d.periodNumber) <= endMonth);
-    }
-
-    periodsToIncludeN = chartData.map((m) => m.periodNumber);
+    // Indicateurs : début → fin de fenêtre, même fenêtre pour N-1.
+    periodsToIncludeN = chartData
+      .filter((d) => {
+        const m = parseInt(d.periodNumber);
+        return m >= debutFenetre && m <= endMonth;
+      })
+      .map((d) => d.periodNumber);
     periodsToIncludeN1 = periodsToIncludeN;
+
+    // Courbes : les mois couverts par le reporting, du début à la fin de
+    // fenêtre (les cumuls partent du début de fenêtre, la trésorerie de janvier).
+    chartData = chartData.filter((d) => {
+      const m = parseInt(d.periodNumber);
+      return m >= Math.max(premierMois, debutFenetre) && m <= endMonth;
+    });
 
     const indicateursN = calculerIndicateursPeriode(
       rubriquesParMoisN,
@@ -1557,7 +1840,36 @@ export async function GET(
       periodsToIncludeN1,
       client.assujettiTVA,
     );
+    // La trésorerie est un SOLDE : janvier → fin de fenêtre, quel que soit le
+    // mois de début.
+    if (debutFenetre > 1) {
+      const soldeFin = (parMois: Map<string, number>) => {
+        let s = 0;
+        for (let m = 1; m <= endMonth; m++) s += parMois.get(String(m).padStart(2, "0")) || 0;
+        return s;
+      };
+      indicateursN.soldeTresorerie = soldeFin(tresorerieParMoisN);
+      indicateursN1.soldeTresorerie = soldeFin(tresorerieParMoisN1);
+    }
 
+    // A3 — Harmonisation CA (cf. branche journalière) : KPI CA = CAXB cumulé.
+    if (client.assujettiTVA && chartData.length > 0) {
+      const lastCA = chartData[chartData.length - 1];
+      indicateursN.chiffreAffaires = lastCA.chiffreAffaires;
+      indicateursN1.chiffreAffaires = lastCA.chiffreAffairesN1;
+      // Ratio masse salariale / CA recalculé sur le CA harmonisé.
+      indicateursN.ratioMasseSalarialeCA =
+        indicateursN.chiffreAffaires !== 0
+          ? (indicateursN.masseSalariale / indicateursN.chiffreAffaires) * 100
+          : 0;
+      indicateursN1.ratioMasseSalarialeCA =
+        indicateursN1.chiffreAffaires !== 0
+          ? (indicateursN1.masseSalariale / indicateursN1.chiffreAffaires) * 100
+          : 0;
+    }
+
+    // A4 — Taux de recouvrement : formule unique (encaissements / créances).
+    // Sa variation est un delta en POINTS (non affichée côté UI).
     const variations = {
       chiffreAffaires: calculerVariation(
         indicateursN.chiffreAffaires,
@@ -1566,6 +1878,10 @@ export async function GET(
       masseSalariale: calculerVariation(
         indicateursN.masseSalariale,
         indicateursN1.masseSalariale,
+      ),
+      ratioMasseSalarialeCA: calculerVariation(
+        indicateursN.ratioMasseSalarialeCA,
+        indicateursN1.ratioMasseSalarialeCA,
       ),
       resultatExploitation: calculerVariation(
         indicateursN.resultatExploitation,
@@ -1598,6 +1914,10 @@ export async function GET(
       ),
       tauxRecouvrement:
         indicateursN.tauxRecouvrement - indicateursN1.tauxRecouvrement,
+      subventions: calculerVariation(
+        indicateursN.subventions,
+        indicateursN1.subventions,
+      ),
       caTA: calculerVariation(indicateursN.caTA, indicateursN1.caTA),
       caTB: calculerVariation(indicateursN.caTB, indicateursN1.caTB),
       caTC: calculerVariation(indicateursN.caTC, indicateursN1.caTC),
@@ -1616,18 +1936,37 @@ export async function GET(
     const periods = await enrichirPeriodes(postgresPeriodsData, dbName);
 
     // Top 10 clients par CA (filtré par période sélectionnée)
-    const topClients = await recupererTop10Clients(dbName, batchIds, periodType, selectedMonth ?? undefined, client.assujettiTVA);
+    const topClients = await recupererTop10Clients(
+      dbName,
+      batchIds,
+      periodType,
+      selectedMonth ?? undefined,
+      client.assujettiTVA,
+      moisDebutStr,
+    );
 
     // CA par Nature — détail des comptes TC
-    const caParNature = await recupererCAParNature(dbName, batchIds, batchIdsN1, periodType, selectedMonth ?? undefined);
+    const caParNature = await recupererCAParNature(
+      dbName,
+      batchIds,
+      batchIdsN1,
+      periodType,
+      selectedMonth ?? undefined,
+      moisDebutStr,
+    );
 
-    return NextResponse.json({
+    return NextResponse.json(filtrerReponse({
       client: { id: client.id, name: client.name, assujettiTVA: client.assujettiTVA },
       year,
       yearN1: yearN1.toString(),
       periodType,
       selectedMonth,
-      availableYears: availableYears.length > 0 ? availableYears : [year],
+      // Début réellement calculé (« 01 » : depuis janvier).
+      startMonth: moisDebutStr,
+      availableYears,
+      moisDisponibles,
+      anneeN1Disponible,
+      baselineFlux: { charges: 0, produits: 0 },
       chartData,
       periods,
       totals: {
@@ -1637,7 +1976,7 @@ export async function GET(
       indicateurs: { anneeN: indicateursN, anneeN1: indicateursN1, variations },
       topClients,
       caParNature,
-    });
+    }, CHAMPS_REPORTING, acces.masques));
   } catch (error) {
     console.error("Reporting API error:", error);
     return NextResponse.json(
@@ -1656,13 +1995,13 @@ async function enrichirPeriodes(postgresPeriodsData: any[], dbName: string) {
           const statsData = await clickhouseClient.query({
             query: `
               SELECT 
-                sum(CASE WHEN startsWith(compte, '6') THEN debit - credit ELSE 0 END) as charges,
-                sum(CASE WHEN startsWith(compte, '7') THEN credit - debit ELSE 0 END) as produits,
+                ${CHARGES_SQL} as charges,
+                ${PRODUITS_SQL} as produits,
                 count(*) as nb_transactions
               FROM ${dbName}.grand_livre
               WHERE batch_id = {batchId:String}
             `,
-            query_params: { batchId: pgPeriod.batchId },
+            query_params: { batchId: pgPeriod.batchId, ...PARAMS_FLUX },
             format: "JSONEachRow",
           });
           const statsRows = (await statsData.json()) as any[];

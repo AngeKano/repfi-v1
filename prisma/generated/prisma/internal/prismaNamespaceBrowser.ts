@@ -55,14 +55,17 @@ export const ModelName = {
   User: 'User',
   Client: 'Client',
   ClientAssignment: 'ClientAssignment',
+  MemberReportingAccess: 'MemberReportingAccess',
   Folder: 'Folder',
   SocialNetwork: 'SocialNetwork',
   NormalFile: 'NormalFile',
   ComptableFile: 'ComptableFile',
   NormalFileHistory: 'NormalFileHistory',
   ComptableFileHistory: 'ComptableFileHistory',
+  DimensionUpdate: 'DimensionUpdate',
   FileTypePattern: 'FileTypePattern',
-  ComptablePeriod: 'ComptablePeriod'
+  ComptablePeriod: 'ComptablePeriod',
+  ManualLedgerEntry: 'ManualLedgerEntry'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -127,6 +130,7 @@ export const ClientScalarFieldEnum = {
   companyId: 'companyId',
   isSelfEntity: 'isSelfEntity',
   assujettiTVA: 'assujettiTVA',
+  excludeManualEntries: 'excludeManualEntries',
   createdById: 'createdById',
   modifiedById: 'modifiedById',
   createdAt: 'createdAt',
@@ -145,6 +149,19 @@ export const ClientAssignmentScalarFieldEnum = {
 } as const
 
 export type ClientAssignmentScalarFieldEnum = (typeof ClientAssignmentScalarFieldEnum)[keyof typeof ClientAssignmentScalarFieldEnum]
+
+
+export const MemberReportingAccessScalarFieldEnum = {
+  id: 'id',
+  clientId: 'clientId',
+  userId: 'userId',
+  hiddenElements: 'hiddenElements',
+  updatedById: 'updatedById',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MemberReportingAccessScalarFieldEnum = (typeof MemberReportingAccessScalarFieldEnum)[keyof typeof MemberReportingAccessScalarFieldEnum]
 
 
 export const FolderScalarFieldEnum = {
@@ -242,6 +259,27 @@ export const ComptableFileHistoryScalarFieldEnum = {
 export type ComptableFileHistoryScalarFieldEnum = (typeof ComptableFileHistoryScalarFieldEnum)[keyof typeof ComptableFileHistoryScalarFieldEnum]
 
 
+export const DimensionUpdateScalarFieldEnum = {
+  id: 'id',
+  clientId: 'clientId',
+  fileType: 'fileType',
+  fileName: 'fileName',
+  s3Key: 's3Key',
+  fileSize: 'fileSize',
+  status: 'status',
+  progress: 'progress',
+  dagRunId: 'dagRunId',
+  rowsInserted: 'rowsInserted',
+  rowsUpdated: 'rowsUpdated',
+  errorMessage: 'errorMessage',
+  uploadedById: 'uploadedById',
+  createdAt: 'createdAt',
+  processedAt: 'processedAt'
+} as const
+
+export type DimensionUpdateScalarFieldEnum = (typeof DimensionUpdateScalarFieldEnum)[keyof typeof DimensionUpdateScalarFieldEnum]
+
+
 export const FileTypePatternScalarFieldEnum = {
   id: 'id',
   fileType: 'fileType',
@@ -269,6 +307,33 @@ export const ComptablePeriodScalarFieldEnum = {
 } as const
 
 export type ComptablePeriodScalarFieldEnum = (typeof ComptablePeriodScalarFieldEnum)[keyof typeof ComptablePeriodScalarFieldEnum]
+
+
+export const ManualLedgerEntryScalarFieldEnum = {
+  id: 'id',
+  clientId: 'clientId',
+  comptablePeriodId: 'comptablePeriodId',
+  year: 'year',
+  dateTransaction: 'dateTransaction',
+  codeJournal: 'codeJournal',
+  compte: 'compte',
+  intituleCompte: 'intituleCompte',
+  nTiers: 'nTiers',
+  intituleTiers: 'intituleTiers',
+  typeTiers: 'typeTiers',
+  rubrique: 'rubrique',
+  bilanRubrique: 'bilanRubrique',
+  numeroPiece: 'numeroPiece',
+  numeroFacture: 'numeroFacture',
+  libelle: 'libelle',
+  debit: 'debit',
+  credit: 'credit',
+  createdById: 'createdById',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ManualLedgerEntryScalarFieldEnum = (typeof ManualLedgerEntryScalarFieldEnum)[keyof typeof ManualLedgerEntryScalarFieldEnum]
 
 
 export const SortOrder = {

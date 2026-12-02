@@ -44,6 +44,9 @@ model User {
   createdClients    Client[]           @relation("ClientCreator")
   modifiedClients   Client[]           @relation("ClientModifier")
   comptableFiles    ComptableFile[]    @relation("ComptableFileUploader")
+  dimensionUpdates  DimensionUpdate[]  @relation("DimensionUpdateUploader")
+  reportingAccess        MemberReportingAccess[] @relation("ReportingAccessMember")
+  reportingAccessUpdates MemberReportingAccess[] @relation("ReportingAccessUpdater")
   folders           Folder[]           @relation("FolderCreator")
   normalFiles       NormalFile[]       @relation("NormalFileUploader")
   company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -67,6 +70,9 @@ model Client {
   companyId        String
   isSelfEntity     Boolean            @default(false)
   assujettiTVA     Boolean            @default(true)
+  // Si true, les écritures saisies manuellement sont EXCLUES de tous les calculs
+  // du reporting (permet de comparer l'avant/après saisies).
+  excludeManualEntries Boolean        @default(true)
   createdById      String
   modifiedById     String?
   createdAt        DateTime           @default(now())
@@ -80,6 +86,9 @@ model Client {
   folders          Folder[]
   normalFiles      NormalFile[]
   socialNetworks   SocialNetwork[]
+  manualEntries    ManualLedgerEntry[]
+  dimensionUpdates DimensionUpdate[]
+  memberReportingAccess MemberReportingAccess[]
 
   @@index([companyId])
   @@index([isSelfEntity])
@@ -101,6 +110,27 @@ model ClientAssignment {
   @@index([clientId])
   @@index([role])
   @@map("client_assignments")
+}
+
+// Éléments du reporting masqués à un membre sur un dossier (identifiants du
+// catalogue src/lib/reporting/elements.ts). Sans ligne, le membre voit tout ce
+// que son rôle autorise. Indépendant de l'assignation : les rôles qui voient tous
+// les dossiers y restent soumis, même sans être assignés.
+model MemberReportingAccess {
+  id             String   @id @default(cuid())
+  clientId       String
+  userId         String
+  hiddenElements String[]
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  client         Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user           User     @relation("ReportingAccessMember", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy      User?    @relation("ReportingAccessUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([clientId, userId])
+  @@index([userId])
+  @@map("member_reporting_access")
 }
 
 model Folder {
@@ -228,6 +258,36 @@ model ComptableFileHistory {
   @@map("comptable_file_history")
 }
 
+// Mise à jour UNITAIRE d'une table de dimension ClickHouse (plan comptable,
+// plan tiers ou codes journaux), indépendante de toute période : le DAG
+// Airflow « etl_dimension_update » ajoute les clés nouvelles et met à jour
+// les clés existantes, sans jamais supprimer de ligne.
+model DimensionUpdate {
+  id           String           @id @default(cuid())
+  clientId     String
+  fileType     FileType
+  fileName     String
+  s3Key        String
+  fileSize     Int
+  status       ProcessingStatus @default(PENDING)
+  progress     Int              @default(0)
+  dagRunId     String?
+  // Renseignés par le DAG à la fin du traitement.
+  rowsInserted Int?
+  rowsUpdated  Int?
+  errorMessage String?
+  uploadedById String
+  createdAt    DateTime         @default(now())
+  processedAt  DateTime?
+  client       Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  uploadedBy   User             @relation("DimensionUpdateUploader", fields: [uploadedById], references: [id])
+
+  @@index([clientId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("dimension_updates")
+}
+
 model FileTypePattern {
   id        String   @id @default(cuid())
   fileType  FileType
@@ -256,13 +316,49 @@ model ComptablePeriod {
   // Si "PCG", le DAG a appliqué un mapping vers SYSCOHADA. Null tant que le batch
   // n'a pas été traité (PENDING/VALIDATING).
   planSource   String?
-  files        ComptableFile[]
-  client       Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  files         ComptableFile[]
+  client        Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  manualEntries ManualLedgerEntry[]
 
   @@unique([clientId, periodStart, periodEnd])
   @@index([clientId])
   @@index([status])
   @@map("comptable_periods")
+}
+
+// Lignes comptables saisies manuellement par l'utilisateur (éditables /
+// supprimables), distinctes des lignes uploadées (immuables, dans ClickHouse).
+// Source de vérité en Postgres ; synchronisées dans ClickHouse `grand_livre`
+// sous le batch `manual_{clientId}_{year}` pour alimenter le reporting.
+model ManualLedgerEntry {
+  id                String   @id @default(cuid())
+  clientId          String
+  comptablePeriodId String
+  year              Int
+  dateTransaction   DateTime
+  codeJournal       String   @default("")
+  compte            String
+  intituleCompte    String   @default("")
+  nTiers            String   @default("")
+  intituleTiers     String   @default("")
+  typeTiers         String   @default("")
+  rubrique          String   @default("")
+  bilanRubrique     String   @default("")
+  numeroPiece       String   @default("")
+  numeroFacture     String   @default("")
+  libelle           String   @default("")
+  debit             Float    @default(0)
+  credit            Float    @default(0)
+  createdById       String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  client          Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  comptablePeriod ComptablePeriod @relation(fields: [comptablePeriodId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, year])
+  @@index([comptablePeriodId])
+  @@map("manual_ledger_entries")
 }
 
 enum PackType {
@@ -303,6 +399,9 @@ enum FileType {
   PLAN_COMPTES
   PLAN_TIERS
   CODE_JOURNAL
+  // Mapping racine de compte → rubrique (table ClickHouse ple) : référentiel à
+  // part entière, mis à jour par fichier ou ligne à ligne, jamais reconstruit.
+  PLE
 }
 
 enum ProcessingStatus {

@@ -1,58 +1,33 @@
 // app/api/files/comptable/trigger-etl/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePermission } from "@/lib/permissions/middleware";
+import {
+  requirePermission,
+  requireClientAccess,
+  filtreDossiersAccessibles,
+} from "@/lib/permissions/middleware";
 import { FICHIERS_ACTIONS } from "@/lib/permissions/actions";
 
 import { prisma } from "@/lib/prisma";
-import { ProcessingStatus } from "../../../../../../prisma/generated/prisma/enums";
+import { triggerAirflowDagRun } from "@/lib/airflow";
+import { FileType, ProcessingStatus } from "../../../../../../prisma/generated/prisma/enums";
 
 const triggerETLSchema = z.object({
   batchId: z.string().uuid(),
 });
 
-async function triggerAirflowDAG(
+// Le DAG principal charge le grand livre d'une période, et les référentiels
+// joints s'il y en a, après avoir contrôlé le grand livre contre les référentiels.
+function triggerAirflowDAG(
   batchId: string,
   clientId: string,
   s3Prefix: string,
 ): Promise<string> {
-  const airflowUrl = process.env.AIRFLOW_API_URL;
-  const airflowUsername = process.env.AIRFLOW_USERNAME;
-  const airflowPassword = process.env.AIRFLOW_PASSWORD;
-
-  if (!airflowUrl || !airflowUsername || !airflowPassword) {
-    throw new Error("Configuration Airflow manquante");
-  }
-
-  const basicAuth = Buffer.from(
-    `${airflowUsername}:${airflowPassword}`,
-  ).toString("base64");
-
-  const response = await fetch(
-    `${airflowUrl}/api/v1/dags/etl_comptable_clickhouse/dagRuns`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${basicAuth}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        conf: {
-          client_id: clientId,
-          batch_id: batchId,
-          s3_prefix: s3Prefix,
-        },
-      }),
-    },
-  );
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(`Airflow: ${error.detail || response.statusText}`);
-  }
-
-  const data = await response.json();
-  return data.dag_run_id;
+  return triggerAirflowDagRun("etl_comptable_clickhouse", {
+    client_id: clientId,
+    batch_id: batchId,
+    s3_prefix: s3Prefix,
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -89,6 +64,9 @@ export async function POST(req: NextRequest) {
         { status: 403 },
       );
     }
+
+    const refusDossier = await requireClientAccess(comptablePeriod.client.id, user);
+    if (refusDossier) return refusDossier;
 
     if (comptablePeriod.status === ProcessingStatus.PROCESSING) {
       return NextResponse.json(
@@ -127,9 +105,17 @@ export async function POST(req: NextRequest) {
       where: { batchId },
     });
 
-    if (files.length !== 4) {
+    // Grand Livre obligatoire ; référentiels facultatifs, un fichier par type.
+    const types = files.map((f) => f.fileType);
+    if (!types.includes(FileType.GRAND_LIVRE)) {
       return NextResponse.json(
-        { error: `Fichiers invalides: ${files.length}/4` },
+        { error: "Le Grand Livre est obligatoire pour lancer l'import" },
+        { status: 400 },
+      );
+    }
+    if (files.length > 4 || new Set(types).size !== types.length) {
+      return NextResponse.json(
+        { error: `Fichiers invalides : ${files.length} fichier(s), un seul par type attendu` },
         { status: 400 },
       );
     }
@@ -167,9 +153,10 @@ export async function POST(req: NextRequest) {
       data: { status: ProcessingStatus.PROCESSING },
     });
 
+    // Relance : le message d'erreur du traitement précédent est effacé.
     await prisma.comptableFile.updateMany({
       where: { batchId },
-      data: { processingStatus: ProcessingStatus.PROCESSING },
+      data: { processingStatus: ProcessingStatus.PROCESSING, errorMessage: null },
     });
 
     for (const file of files) {
@@ -221,9 +208,14 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const clientId = searchParams.get("clientId");
 
+    if (clientId) {
+      const refusDossier = await requireClientAccess(clientId, user);
+      if (refusDossier) return refusDossier;
+    }
+
     const processingPeriods = await prisma.comptablePeriod.findMany({
       where: {
-        client: { companyId: user.companyId },
+        client: { companyId: user.companyId, ...filtreDossiersAccessibles(user) },
         ...(clientId && { clientId }),
         status: {
           in: [

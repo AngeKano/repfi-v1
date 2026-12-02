@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Card,
   CardContent,
@@ -62,11 +62,13 @@ import {
 } from "lucide-react";
 import {
   PiCoinsDuotone,
+  PiHandCoinsDuotone,
   PiMoneyWavyDuotone,
   PiWalletDuotone,
   PiChartDonutDuotone,
   PiShoppingCartSimpleDuotone,
   PiGearDuotone,
+  PiClockCountdownDuotone,
   PiPercentDuotone,
   PiReceiptDuotone,
   PiCalculatorDuotone,
@@ -75,6 +77,12 @@ import {
 } from "react-icons/pi";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { formatAxeMontant, formatCompactOnly, formatMillions, formatNombre } from "@/lib/nombres";
+import type { OngletReportingId } from "@/lib/reporting/elements";
+import { useVisibilite } from "./visibilite";
+import ClientAnalyseCharges from "./client-analyse-charges";
+import { KpiGrid, type KpiDef, type KpiValue } from "./kpi-grid";
+import { Graphe, BoutonConfiguration, nbGraphesMasques, ZoneGraphes, useGraphesMasques, type GrapheDef } from "./graphes-masquables";
 
 interface DataPoint {
   label: string;
@@ -86,6 +94,10 @@ interface DataPoint {
   cumulativeBalance: number;
   nbTransactions: number;
   chiffreAffaires: number;
+  subventions: number;
+  subventionsN1: number;
+  subventionsPeriodique: number;
+  subventionsPeriodiqueN1: number;
   chiffreAffairesN1: number;
   soldeTresorerie: number;
   soldeTresorerieN1: number;
@@ -111,7 +123,9 @@ interface Period {
 
 interface IndicateursFinanciers {
   chiffreAffaires: number;
+  subventions: number;
   masseSalariale: number;
+  ratioMasseSalarialeCA: number;
   resultatExploitation: number;
   resultatNet: number;
   soldeTresorerie: number;
@@ -132,7 +146,9 @@ interface IndicateursFinanciers {
 
 interface Variations {
   chiffreAffaires: number;
+  subventions: number;
   masseSalariale: number;
+  ratioMasseSalarialeCA: number;
   resultatExploitation: number;
   resultatNet: number;
   soldeTresorerie: number;
@@ -185,6 +201,12 @@ interface ReportingData {
   };
   topClients: TopClient[];
   caParNature: CAParNatureItem[];
+  /** Mois « 01 »…« 12 » couverts par le reporting de l'année. */
+  moisDisponibles?: string[];
+  /** false : aucun reporting en N-1, la comparaison n'est pas affichée. */
+  anneeN1Disponible?: boolean;
+  /** Charges et produits de janvier au mois précédent (Cumulé + Mois). */
+  baselineFlux?: { charges: number; produits: number };
 }
 
 // "ytd-day" : mode Cumulé + Granularité Mois — vue journalière intra-mois
@@ -243,6 +265,38 @@ const NAV_ITEMS: NavItem[] = [
     subItems: [],
   },
 ];
+
+
+// Onglet du catalogue des éléments de reporting, pour chaque onglet interne.
+const ONGLET_CATALOGUE: Record<string, OngletReportingId> = {
+  synthese: "overview",
+  "chiffre-affaires": "chiffres",
+  resultat: "resultats",
+  recouvrement: "recouvrement",
+};
+
+// Graphiques masquables de chaque onglet (menu « Graphiques »).
+const GRAPHES_PAR_ONGLET: Record<string, GrapheDef[]> = {
+  synthese: [
+    { id: "tresorerie", label: "Évolution de la Trésorerie" },
+    { id: "chargesProduits", label: "Charges vs Produits" },
+  ],
+  "chiffre-affaires": [
+    { id: "evolutionCa", label: "Évolution du Chiffre d'Affaires" },
+    { id: "subventions", label: "Évolution des subventions d'exploitation" },
+    { id: "produitsNature", label: "Produits par Nature" },
+  ],
+  resultat: [
+    { id: "tunnel", label: "Tunnel de rentabilité" },
+    { id: "chargesRentabilite", label: "Charges et rentabilité" },
+  ],
+  recouvrement: [
+    { id: "tauxRecouvrement", label: "Évolution du Taux de Recouvrement" },
+    { id: "creancesEncaissements", label: "Créances Clients TTC vs Encaissements Clients TTC" },
+    { id: "dso", label: "Évolution du Délai Moyen de paiement Clients (DSO)" },
+    { id: "topCreances", label: "Analyse des Créances - Top 10" },
+  ],
+};
 
 const INITIAL_TUNNEL_METRICS: TunnelMetric[] = [
   {
@@ -305,6 +359,9 @@ interface KpiItem {
   color: string;
   colorNeg?: string;
   icon: React.ElementType;
+  percent?: boolean; // affiche la valeur en % (ratio) au lieu de K
+  /** Formule en rubriques, affichée en italique sous le libellé. */
+  formule?: string;
   visible: boolean;
   order: number;
 }
@@ -374,6 +431,17 @@ const DEFAULT_KPI_ITEMS: KpiItem[] = [
     visible: true,
     order: 5,
   },
+  {
+    id: "ratiomsca",
+    label: "Masse salariale / CA",
+    key: "ratioMasseSalarialeCA",
+    variationKey: "ratioMasseSalarialeCA",
+    color: "text-rose-600",
+    icon: PiPercentDuotone,
+    percent: true,
+    visible: true,
+    order: 6,
+  },
 ];
 
 function loadKpiConfig(clientId: string): KpiItem[] {
@@ -405,6 +473,232 @@ function saveKpiConfig(clientId: string, items: KpiItem[]) {
   localStorage.setItem(`kpi-config-${clientId}`, JSON.stringify(data));
 }
 
+// ==================== KPI CONFIG — RECOUVREMENT ====================
+type RecouvrementTotalsKey =
+  | "tauxRecouvrement"
+  | "caTTCTotal"
+  | "caEncaisseTTC"
+  // Délai moyen de paiement clients, calculé par l'endpoint « ratios ».
+  | "dso";
+
+interface RecouvrementKpiItem {
+  id: string;
+  label: string;
+  key: RecouvrementTotalsKey;
+  sub: string;
+  color: string;
+  icon: React.ElementType;
+  percent?: boolean;
+  /** Valeur exprimée en jours (DSO) et non en montant. */
+  jours?: boolean;
+  visible: boolean;
+  order: number;
+}
+
+const DEFAULT_RECOUVREMENT_KPIS: RecouvrementKpiItem[] = [
+  {
+    id: "taux",
+    label: "Taux de Recouvrement",
+    key: "tauxRecouvrement",
+    sub: "Cumulé sur la période choisie",
+    color: "text-violet-600",
+    icon: PiPercentDuotone,
+    percent: true,
+    visible: true,
+    order: 0,
+  },
+  {
+    id: "creances",
+    label: "Créances Clients TTC",
+    key: "caTTCTotal",
+    sub: "Solde BI hors 418/419, hors journaux de trésorerie",
+    color: "text-blue-600",
+    icon: PiCoinsDuotone,
+    visible: true,
+    order: 1,
+  },
+  {
+    id: "encaisse",
+    label: "Encaissements Clients TTC",
+    key: "caEncaisseTTC",
+    sub: "Solde BI hors 418/419, journaux de trésorerie uniquement",
+    color: "text-green-600",
+    icon: PiWalletDuotone,
+    visible: true,
+    order: 2,
+  },
+  {
+    id: "dso",
+    label: "Délai Moyen de paiement Clients (DSO)",
+    key: "dso",
+    sub: "(Créances clients moyennes TTC / CA TTC) × nombre de jours",
+    color: "text-emerald-600",
+    icon: PiClockCountdownDuotone,
+    jours: true,
+    visible: true,
+    order: 3,
+  },
+];
+
+function loadRecouvrementKpiConfig(clientId: string): RecouvrementKpiItem[] {
+  if (typeof window === "undefined") return DEFAULT_RECOUVREMENT_KPIS;
+  try {
+    const raw = localStorage.getItem(`kpi-config-recouvrement-${clientId}`);
+    if (!raw) return DEFAULT_RECOUVREMENT_KPIS;
+    const saved = JSON.parse(raw) as Array<{
+      id: string;
+      visible: boolean;
+      order: number;
+    }>;
+    return DEFAULT_RECOUVREMENT_KPIS.map((d) => {
+      const s = saved.find((x) => x.id === d.id);
+      return s ? { ...d, visible: s.visible, order: s.order } : d;
+    }).sort((a, b) => a.order - b.order);
+  } catch {
+    return DEFAULT_RECOUVREMENT_KPIS;
+  }
+}
+
+function saveRecouvrementKpiConfig(
+  clientId: string,
+  items: RecouvrementKpiItem[],
+) {
+  if (typeof window === "undefined") return;
+  const data = items.map((i) => ({
+    id: i.id,
+    visible: i.visible,
+    order: i.order,
+  }));
+  localStorage.setItem(
+    `kpi-config-recouvrement-${clientId}`,
+    JSON.stringify(data),
+  );
+}
+
+// ==================== KPI CONFIG — RÉSULTATS ====================
+// Grille par défaut 3×2 : 6 KPI visibles (cascade SIG). Résultat HAO est
+// masqué par défaut (disponible via « Configurer l'affichage »).
+const DEFAULT_RESULTAT_KPIS: KpiItem[] = [
+  {
+    id: "marge",
+    label: "Marge Commerciale",
+    key: "margeCommerciale",
+    variationKey: "margeCommerciale",
+    formule: "XA = TA + RA + RB (Ventes de marchandises − Achats ± Variation de stocks)",
+    color: "text-indigo-600",
+    colorNeg: "text-red-600",
+    icon: PiShoppingCartSimpleDuotone,
+    visible: true,
+    order: 0,
+  },
+  {
+    id: "va",
+    label: "Valeur Ajoutée",
+    key: "valeurAjoutee",
+    variationKey: "valeurAjoutee",
+    formule: "XC = XB + RA + RB + (somme TE à RJ)",
+    color: "text-sky-600",
+    colorNeg: "text-red-600",
+    icon: PiChartDonutDuotone,
+    visible: true,
+    order: 1,
+  },
+  {
+    id: "ebe",
+    label: "Excédent Brut d'Exploitation",
+    key: "ebe",
+    variationKey: "ebe",
+    formule: "XD = XC + RK (Valeur ajoutée − Charges de personnel)",
+    color: "text-cyan-600",
+    colorNeg: "text-red-600",
+    icon: PiChartDonutDuotone,
+    visible: true,
+    order: 2,
+  },
+  {
+    id: "rex",
+    label: "Résultat Exploitation",
+    key: "resultatExploitation",
+    variationKey: "resultatExploitation",
+    formule: "XE = XD + TJ + RL",
+    color: "text-fuchsia-500",
+    colorNeg: "text-red-600",
+    icon: PiChartDonutDuotone,
+    visible: true,
+    order: 3,
+  },
+  {
+    id: "rf",
+    label: "Résultat Financier",
+    key: "resultatFinancier",
+    variationKey: "resultatFinancier",
+    formule: "XF = somme TK à RN",
+    color: "text-amber-600",
+    colorNeg: "text-red-600",
+    icon: PiReceiptDuotone,
+    visible: true,
+    order: 4,
+  },
+  {
+    id: "rn",
+    label: "Résultat Net",
+    key: "resultatNet",
+    variationKey: "resultatNet",
+    formule: "XI = XG + XH + RQ + RS",
+    color: "text-green-500",
+    colorNeg: "text-red-600",
+    icon: PiChartDonutDuotone,
+    visible: true,
+    order: 5,
+  },
+  {
+    id: "rhao",
+    label: "Résultat HAO",
+    key: "resultatHAO",
+    variationKey: "resultatHAO",
+    formule: "XH = somme TN à RP",
+    color: "text-yellow-500",
+    colorNeg: "text-red-600",
+    icon: PiCalculatorDuotone,
+    visible: false,
+    order: 6,
+  },
+];
+
+function loadResultatKpiConfig(clientId: string): KpiItem[] {
+  if (typeof window === "undefined") return DEFAULT_RESULTAT_KPIS;
+  try {
+    // Clé v2 : réinitialise la config pour appliquer la nouvelle grille 3×2
+    // (HAO masqué) même chez les utilisateurs ayant une ancienne config.
+    const raw = localStorage.getItem(`kpi-config-resultat-v2-${clientId}`);
+    if (!raw) return DEFAULT_RESULTAT_KPIS;
+    const saved = JSON.parse(raw) as Array<{
+      id: string;
+      visible: boolean;
+      order: number;
+    }>;
+    return DEFAULT_RESULTAT_KPIS.map((d) => {
+      const s = saved.find((x) => x.id === d.id);
+      return s ? { ...d, visible: s.visible, order: s.order } : d;
+    }).sort((a, b) => a.order - b.order);
+  } catch {
+    return DEFAULT_RESULTAT_KPIS;
+  }
+}
+
+function saveResultatKpiConfig(clientId: string, items: KpiItem[]) {
+  if (typeof window === "undefined") return;
+  const data = items.map((i) => ({
+    id: i.id,
+    visible: i.visible,
+    order: i.order,
+  }));
+  localStorage.setItem(
+    `kpi-config-resultat-v2-${clientId}`,
+    JSON.stringify(data),
+  );
+}
+
 const chartConfigFlux: ChartConfig = {
   produits: { label: "Produits", color: "hsl(142, 76%, 36%)" },
   charges: { label: "Charges", color: "hsl(0, 84%, 60%)" },
@@ -418,6 +712,13 @@ const chartConfigCA: ChartConfig = {
 const chartConfigTresorerie: ChartConfig = {
   soldeTresorerie: { label: "Trésorerie N", color: "hsl(174, 72%, 46%)" },
   soldeTresorerieN1: { label: "Trésorerie N-1", color: "hsl(174, 72%, 66%)" },
+};
+
+const chartConfigSubventions: ChartConfig = {
+  subventions: { label: "Subventions N", color: "#059669" },
+  subventionsN1: { label: "Subventions N-1", color: "#6ee7b7" },
+  subventionsPeriodique: { label: "Subventions N", color: "#059669" },
+  subventionsPeriodiqueN1: { label: "Subventions N-1", color: "#6ee7b7" },
 };
 
 const chartConfigCANature: ChartConfig = {
@@ -445,6 +746,7 @@ export default function ClientReportingChart({
   initialTab,
   activeTab: activeTabProp,
   hideNav = false,
+  startMonth = "01",
   year,
   setYear,
   periodType,
@@ -452,7 +754,6 @@ export default function ClientReportingChart({
   selectedMonth,
   setSelectedMonth,
   cumulGranularity,
-  setCumulGranularity,
 }: {
   clientId: string;
   initialTab?: TabId;
@@ -463,6 +764,11 @@ export default function ClientReportingChart({
    */
   activeTab?: TabId;
   hideNav?: boolean;
+  /**
+   * Mois de début « MM » de la période (curseur) ; « 01 » = depuis janvier.
+   * Ne sert qu'aux fenêtres de plusieurs mois (`periodType` « ytd »).
+   */
+  startMonth?: string;
   // Filtres reporting partagés (Synthèse / Chiffres / Résultats / Dettes).
   // Recouvrement conserve ses propres états en interne.
   year: string;
@@ -476,7 +782,6 @@ export default function ClientReportingChart({
 }) {
   const [data, setData] = useState<ReportingData | null>(null);
   const [loading, setLoading] = useState(true);
-  const yearInitialized = useRef(false);
   const [hiddenPeriods, setHiddenPeriods] = useState<Set<string>>(new Set());
   const [tunnelMetrics, setTunnelMetrics] = useState<TunnelMetric[]>(
     INITIAL_TUNNEL_METRICS,
@@ -498,7 +803,6 @@ export default function ClientReportingChart({
   const [kpiItems, setKpiItems] = useState<KpiItem[]>(() =>
     loadKpiConfig(clientId),
   );
-  const [kpiEditMode, setKpiEditMode] = useState(false);
   const [kpiDragId, setKpiDragId] = useState<string | null>(null);
   const [kpiContextMenu, setKpiContextMenu] = useState<{
     id: string;
@@ -552,12 +856,107 @@ export default function ClientReportingChart({
     return () => window.removeEventListener("click", handler);
   }, [kpiContextMenu]);
 
+  // KPI configuration state — onglet Recouvrement (métriques propres)
+  const [recouvrementKpiItems, setRecouvrementKpiItems] = useState<
+    RecouvrementKpiItem[]
+  >(() => loadRecouvrementKpiConfig(clientId));
+  const [recouvrementKpiDragId, setRecouvrementKpiDragId] = useState<
+    string | null
+  >(null);
+
+  const updateRecouvrementKpi = (newItems: RecouvrementKpiItem[]) => {
+    const reordered = newItems.map((item, idx) => ({ ...item, order: idx }));
+    setRecouvrementKpiItems(reordered);
+    saveRecouvrementKpiConfig(clientId, reordered);
+  };
+
+  const toggleRecouvrementKpiVisible = (id: string) => {
+    updateRecouvrementKpi(
+      recouvrementKpiItems.map((k) =>
+        k.id === id ? { ...k, visible: !k.visible } : k,
+      ),
+    );
+  };
+
+  const handleRecouvrementKpiDragOver = (
+    e: React.DragEvent,
+    targetId: string,
+  ) => {
+    e.preventDefault();
+    if (!recouvrementKpiDragId || recouvrementKpiDragId === targetId) return;
+    const items = [...recouvrementKpiItems];
+    const fromIdx = items.findIndex((k) => k.id === recouvrementKpiDragId);
+    const toIdx = items.findIndex((k) => k.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = items.splice(fromIdx, 1);
+    items.splice(toIdx, 0, moved);
+    updateRecouvrementKpi(items);
+  };
+
+  // KPI configuration state — onglet Résultats
+  const [resultatKpiItems, setResultatKpiItems] = useState<KpiItem[]>(() =>
+    loadResultatKpiConfig(clientId),
+  );
+  // Graphiques masqués de l'onglet affiché (mémorisés par onglet et client).
+  const graphes = useGraphesMasques(
+    `${activeTab}-${clientId}`,
+    GRAPHES_PAR_ONGLET[activeTab] ?? [],
+    ONGLET_CATALOGUE[activeTab],
+  );
+  // Un seul mode configuration par onglet : KPI et graphiques ensemble.
+  const kpiEditMode = graphes.edition;
+  const setKpiEditMode = graphes.setEdition;
+  const resultatKpiEditMode = graphes.edition;
+  const recouvrementKpiEditMode = graphes.edition;
+  const { estVisible } = useVisibilite();
+  const [resultatKpiDragId, setResultatKpiDragId] = useState<string | null>(
+    null,
+  );
+
+  const updateResultatKpi = (newItems: KpiItem[]) => {
+    const reordered = newItems.map((item, idx) => ({ ...item, order: idx }));
+    setResultatKpiItems(reordered);
+    saveResultatKpiConfig(clientId, reordered);
+  };
+
+  const toggleResultatKpiVisible = (id: string) => {
+    updateResultatKpi(
+      resultatKpiItems.map((k) =>
+        k.id === id ? { ...k, visible: !k.visible } : k,
+      ),
+    );
+  };
+
+  const handleResultatKpiDragOver = (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    if (!resultatKpiDragId || resultatKpiDragId === targetId) return;
+    const items = [...resultatKpiItems];
+    const fromIdx = items.findIndex((k) => k.id === resultatKpiDragId);
+    const toIdx = items.findIndex((k) => k.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = items.splice(fromIdx, 1);
+    items.splice(toIdx, 0, moved);
+    updateResultatKpi(items);
+  };
+
   // Sync activeTab with initialTab when parent changes it
   useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  // Délai moyen de paiement clients, servi par l'endpoint « ratios ».
+  const [dsoData, setDsoData] = useState<{
+    yearN: number;
+    yearN1: number;
+    jours: number;
+    valeur: number;
+    detail: { creancesTTC: number; caTTC: number };
+    chartData: Array<{ label: string; dso: number; dsoN1: number }>;
+    /** false : aucun reporting en N-1 (pas de courbe N-1). */
+    n1Disponible: boolean;
+  } | null>(null);
 
   // États spécifiques au recouvrement
   const [recouvrementData, setRecouvrementData] = useState<{
@@ -577,6 +976,8 @@ export default function ClientReportingChart({
       caEncaisseTTC: number;
       tauxRecouvrement: number;
       soldeCreances: number;
+      // Jamais servi par l'API recouvrement : le DSO est lu dans dsoData.
+      dso?: number;
     };
     periodRange: {
       start: { year: number; month: number; label: string };
@@ -591,39 +992,27 @@ export default function ClientReportingChart({
       pourcentageTotal: number;
     }>;
     totalCreances: number;
+    /** Part du Top 10 dans l'ensemble des créances (%). */
+    partTop10?: number;
+    /** Fin de fenêtre réellement calculée (mois couvert par le reporting). */
+    endYear?: number;
+    endMonth?: number;
+    moisDisponibles?: string[];
   } | null>(null);
 
-  // Sélecteurs mois et année pour le recouvrement (choix libre)
-  const [recouvrementMonth, setRecouvrementMonth] = useState<string>(() => {
-    const now = new Date();
-    return (now.getMonth() + 1).toString().padStart(2, "0");
-  });
-  const [recouvrementYear, setRecouvrementYear] = useState<string>(() => {
-    return new Date().getFullYear().toString();
-  });
-  // Mode + granularité du filtre période appliqué au Top 10 Créances.
-  // Le graphe Évolution du Taux de Recouvrement reste toujours cumulé.
-  const [recouvrementMode, setRecouvrementMode] = useState<
-    "periodique" | "cumule"
-  >("cumule");
-  const [recouvrementGranularity, setRecouvrementGranularity] = useState<
-    "mois" | "annee"
-  >("mois");
+  // Recouvrement : MÊMES filtres que les autres onglets (année, mois,
+  // granularité), pour qu'une même période donne les mêmes résultats d'un
+  // onglet à l'autre. Le mode y est toujours Cumulé (janvier → mois).
+  const recouvrementYear = year;
+  const recouvrementMonth = selectedMonth;
+  const recouvrementGranularity = cumulGranularity;
+  const setRecouvrementYear = setYear;
+  const setRecouvrementMonth = setSelectedMonth;
   const [recouvrementLoading, setRecouvrementLoading] = useState(false);
-
-  // Générer la liste des années disponibles (5 ans en arrière, 2 ans en avant)
-  const recouvrementYearOptions = useMemo(() => {
-    const currentYear = new Date().getFullYear();
-    const years: string[] = [];
-    for (let y = currentYear + 2; y >= currentYear - 10; y--) {
-      years.push(y.toString());
-    }
-    return years;
-  }, []);
 
   useEffect(() => {
     fetchData();
-  }, [clientId, year, periodType, selectedMonth]);
+  }, [clientId, year, periodType, selectedMonth, startMonth]);
 
   // Charger les données de recouvrement quand l'onglet est actif ou quand le mois/année/mode/granularité change
   useEffect(() => {
@@ -636,7 +1025,6 @@ export default function ClientReportingChart({
     activeTab,
     recouvrementMonth,
     recouvrementYear,
-    recouvrementMode,
     recouvrementGranularity,
   ]);
 
@@ -652,22 +1040,28 @@ export default function ClientReportingChart({
       ) {
         url += `&month=${selectedMonth}`;
       }
+      // Fenêtre de plusieurs mois : du mois de début au mois de fin.
+      if (periodType === "ytd" && startMonth !== "01") url += `&startMonth=${startMonth}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error("Erreur API");
       const json = await res.json();
       setData(json);
 
-      // Au premier chargement, se caler sur l'année la plus récente du reporting
-      if (!yearInitialized.current && json.availableYears?.length > 0) {
-        yearInitialized.current = true;
-        const mostRecentYear = json.availableYears[0];
-        // Initialiser aussi le recouvrement sur l'année/mois le plus récent
-        setRecouvrementYear(mostRecentYear);
-        setRecouvrementMonth("12");
-        if (mostRecentYear !== year) {
-          setYear(mostRecentYear);
-          return;
-        }
+      // Le filtre suit la période réellement calculée : une année ou un mois
+      // sans reporting n'est jamais affiché. L'API se cale sur l'année la plus
+      // récente et sur le dernier mois couvert ; l'année choisie reste sinon
+      // celle de l'utilisateur, d'un onglet à l'autre.
+      if (json.year && json.year !== year) {
+        setYear(json.year);
+        return;
+      }
+      if (
+        periodType !== "year" &&
+        json.selectedMonth &&
+        json.selectedMonth !== selectedMonth
+      ) {
+        setSelectedMonth(json.selectedMonth);
+        return;
       }
     } catch (error) {
       console.error("Fetch error:", error);
@@ -677,33 +1071,54 @@ export default function ClientReportingChart({
     }
   };
 
+  const fetchDsoData = async (endMonth: string) => {
+    try {
+      // Le DSO vient du calcul des ratios bilantiels, sur la même fenêtre.
+      const res = await fetch(
+        `/api/clients/${clientId}/reporting/ratios?year=${recouvrementYear}&month=${endMonth}`,
+      );
+      if (!res.ok) throw new Error("Erreur API DSO");
+      const json = (await res.json()) as {
+        yearN: number;
+        yearN1: number;
+        jours: number;
+        kpis: Record<string, { valeurN: number; valeurN1: number; variation: number }>;
+        dsoDetail: { creancesTTC: number; caTTC: number };
+        chartData: Array<{ label: string; dso: number; dsoN1: number }>;
+        anneeN1Disponible?: boolean;
+      };
+      setDsoData({
+        yearN: json.yearN,
+        yearN1: json.yearN1,
+        jours: json.jours,
+        valeur: json.kpis.dso?.valeurN ?? 0,
+        detail: json.dsoDetail,
+        chartData: json.chartData.map((d) => ({
+          label: d.label,
+          dso: d.dso,
+          dsoN1: d.dsoN1,
+        })),
+        n1Disponible: json.anneeN1Disponible !== false,
+      });
+    } catch (error) {
+      console.error("Fetch DSO error:", error);
+      setDsoData(null);
+    }
+  };
+
   const fetchRecouvrementData = async () => {
     setRecouvrementLoading(true);
     try {
-      // Calcul de la fenêtre (startPeriod → endPeriod) appliquée au Top 10
-      // Créances selon le mode et la granularité choisis :
-      //   cumulé   + mois   → Jan → mois sélectionné
-      //   cumulé   + année  → Jan → Décembre
-      //   périodique + mois → mois sélectionné uniquement
-      //   périodique + année → Jan → Décembre (sur l'année entière)
-      let startMonth: string;
-      let endMonth: string;
-      if (recouvrementMode === "cumule") {
-        startMonth = "01";
-        endMonth = recouvrementGranularity === "annee" ? "12" : recouvrementMonth;
-      } else {
-        if (recouvrementGranularity === "annee") {
-          startMonth = "01";
-          endMonth = "12";
-        } else {
-          startMonth = recouvrementMonth;
-          endMonth = recouvrementMonth;
-        }
-      }
+      // Fenêtre (startPeriod → endPeriod) du Top 10 Créances — toujours cumulé :
+      //   granularité Mois  → Janvier → mois sélectionné
+      //   granularité Année → Janvier → Décembre
+      const startMonth = "01";
+      const endMonth =
+        recouvrementGranularity === "annee" ? "12" : recouvrementMonth;
       const startPeriod = `${recouvrementYear}-${startMonth}`;
       const endPeriod = `${recouvrementYear}-${endMonth}`;
       const url = `/api/clients/${clientId}/reporting/recouvrement?endPeriod=${endPeriod}&startPeriod=${startPeriod}`;
-      const res = await fetch(url);
+      const [res] = await Promise.all([fetch(url), fetchDsoData(endMonth)]);
       if (!res.ok) throw new Error("Erreur API Recouvrement");
       const json = await res.json();
       setRecouvrementData(json);
@@ -825,20 +1240,6 @@ export default function ClientReportingChart({
     return value.toFixed(0);
   };
 
-  const formatCompactOnly = (value: number): string => {
-    const absValue = Math.abs(value);
-
-    if (absValue >= 1000) {
-      // Ajoute des espaces pour les milliers avant d'ajouter le "K"
-      const formatted = Math.round(value / 1000)
-        .toLocaleString("fr-FR")
-        .replace(/\u00A0/g, " ");
-      return `${formatted}K`;
-    }
-    // Ajoute simplement l'espace pour les milliers si nécessaire
-    return value.toLocaleString("fr-FR").replace(/\u00A0/g, " ");
-  };
-
   const formatVariation = (value: number): string => {
     const sign = value >= 0 ? "+" : "";
     return `${sign}${value.toFixed(1)}%`;
@@ -872,24 +1273,13 @@ export default function ClientReportingChart({
     return `${startMonth} - ${endMonth} ${yearStr}`;
   };
 
-  const getPeriodLabel = (): string => {
-    if (periodType === "year") return `Janvier - Décembre ${year}`;
-    if (periodType === "ytd") {
-      const month = MONTHS.find((m) => m.value === selectedMonth);
-      return `Janvier - ${month?.label || ""} ${year}`;
-    }
-    if (periodType === "ytd-day") {
-      // Cumulé + jour : la baseline va de Jan au mois précédent, puis on
-      // détaille jour par jour sur le mois sélectionné.
-      const month = MONTHS.find((m) => m.value === selectedMonth);
-      return `Janvier - ${month?.label || ""} ${year} (jour par jour)`;
-    }
-    if (periodType === "month") {
-      const month = MONTHS.find((m) => m.value === selectedMonth);
-      return `${month?.label || ""} ${year}`;
-    }
-    return `Janvier - Décembre ${year}`;
-  };
+
+  // Mois proposés : ceux couverts par le reporting de l'année.
+  const moisChoisissables = MONTHS.filter(
+    (m) => !data?.moisDisponibles?.length || data.moisDisponibles.includes(m.value),
+  );
+  // Comparaison N-1 affichée seulement si N-1 a un reporting.
+  const n1Disponible = data?.anneeN1Disponible !== false;
 
   const getXAxisLabel = (): string => {
     // "month" et "ytd-day" sont tous deux à granularité journalière.
@@ -976,6 +1366,111 @@ export default function ClientReportingChart({
 
   const yearN = parseInt(year);
   const yearN1 = yearN - 1;
+
+  // Composant Charges vs Produits — LineChart 2 séries.
+  //   Mode "périodique" (periodType=year/month) → valeur de la période
+  //   Mode "cumulé"     (periodType=ytd/ytd-day) → running sum frontend
+  // Couleurs : palette Click Insight duotone (bleu foncé / bleu clair), comme
+  // CA par Nature et Créances vs Encaissements.
+  const ChargesVsProduits = () => {
+    const isCumule = periodType === "ytd" || periodType === "ytd-day";
+    const modeLabel = isCumule ? "cumulé" : "périodique";
+
+    // Données : valeur par période en mode périodique, cumul running sum en
+    // mode cumulé.
+    const series = (() => {
+      if (!isCumule) {
+        return visibleChartData.map((d) => ({
+          label: d.label,
+          charges: d.charges,
+          produits: d.produits,
+        }));
+      }
+      // Cumulé + Mois : départ au cumul de janvier au mois précédent.
+      let sumC = data?.baselineFlux?.charges ?? 0;
+      let sumP = data?.baselineFlux?.produits ?? 0;
+      return visibleChartData.map((d) => {
+        sumC += d.charges;
+        sumP += d.produits;
+        return { label: d.label, charges: sumC, produits: sumP };
+      });
+    })();
+
+    return (
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <div>
+            <CardTitle>Charges vs Produits</CardTitle>
+            <CardDescription>
+              Comparaison {yearN} ({modeLabel}) — par{" "}
+              {getXAxisLabel().toLowerCase()}
+            </CardDescription>
+          </div>
+          <ChartLegend
+            labelN="Charges"
+            labelN1="Produits"
+            colorN="hsl(221, 83%, 53%)"
+            colorN1="hsl(221, 83%, 73%)"
+            solid
+          />
+        </CardHeader>
+        <CardContent>
+          <ChartContainer
+            config={{
+              charges: { label: "Charges", color: "hsl(221, 83%, 53%)" },
+              produits: { label: "Produits", color: "hsl(221, 83%, 73%)" },
+            }}
+            className="h-[400px] w-full"
+          >
+            <LineChart
+              data={series}
+              margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+              <XAxis
+                dataKey="label"
+                tickLine={false}
+                axisLine={false}
+                fontSize={12}
+              />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={formatMillions}
+                fontSize={12}
+              />
+              <ChartTooltip
+                content={
+                  <ChartTooltipContent
+                    formatter={(value, name) => [
+                      formatCompactOnly(value as number),
+                      name === "charges" ? "Charges" : "Produits",
+                    ]}
+                  />
+                }
+              />
+              <Line
+                type="monotone"
+                dataKey="charges"
+                name="charges"
+                stroke="hsl(221, 83%, 53%)"
+                strokeWidth={2}
+                dot={{ r: 4 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="produits"
+                name="produits"
+                stroke="hsl(221, 83%, 73%)"
+                strokeWidth={2}
+                dot={{ r: 4 }}
+              />
+            </LineChart>
+          </ChartContainer>
+        </CardContent>
+      </Card>
+    );
+  };
 
   // Composant Tunnel de rentabilité
   const TunnelRentabilite = () => (
@@ -1168,12 +1663,19 @@ export default function ClientReportingChart({
       <span className="text-base font-semibold text-[#335890]">Légende</span>
       <div className="flex items-center gap-3">
         <LegendLine color={colorN} />
-        <span className="text-base font-medium text-[#0077C3]">{labelN}</span>
+        <span className="text-base font-medium" style={{ color: colorN }}>
+          {labelN}
+        </span>
       </div>
       {labelN1 !== undefined && (
         <div className="flex items-center gap-3">
           <LegendLine color={colorN1 ?? colorN} dashed={!solid} />
-          <span className="text-base font-medium text-[#0077C3]">{labelN1}</span>
+          <span
+            className="text-base font-medium"
+            style={{ color: colorN1 ?? colorN }}
+          >
+            {labelN1}
+          </span>
         </div>
       )}
     </div>
@@ -1183,7 +1685,9 @@ export default function ClientReportingChart({
   // Mode "Cumulé" (periodType === "ytd")  → CA cumulé depuis janvier (YTD)
   // Mode "Périodique" (periodType === "year") → CA mensuel seul, non cumulé
   const EvolutionCA = () => {
-    const isCumule = periodType === "ytd";
+    // A5 — "ytd-day" (Cumulé + granularité Mois) doit être traité comme cumulé,
+    // au même titre que "ytd" (cohérent avec ChargesVsProduits).
+    const isCumule = periodType === "ytd" || periodType === "ytd-day";
     const caKeyN = isCumule ? "chiffreAffaires" : "chiffreAffairesPeriodique";
     const caKeyN1 = isCumule
       ? "chiffreAffairesN1"
@@ -1225,7 +1729,7 @@ export default function ClientReportingChart({
               <YAxis
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(value) => `${(value / 1000000).toFixed(0)}M`}
+                tickFormatter={formatMillions}
                 fontSize={12}
               />
               <ChartTooltip
@@ -1259,7 +1763,81 @@ export default function ClientReportingChart({
     );
   };
 
-  // Composant CA par Nature — Détail des comptes TC avec comparaison N vs N-1
+  // Évolution des subventions d'exploitation (rubrique TG), N vs N-1.
+  // Même lecture que l'évolution du CA : cumulé ou périodique selon le mode.
+  const EvolutionSubventions = () => {
+    const isCumule = periodType === "ytd" || periodType === "ytd-day";
+    const keyN = isCumule ? "subventions" : "subventionsPeriodique";
+    const keyN1 = isCumule ? "subventionsN1" : "subventionsPeriodiqueN1";
+    const modeLabel = isCumule ? "cumulé" : "périodique";
+
+    return (
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <div>
+            <CardTitle>Évolution des subventions d&apos;exploitation</CardTitle>
+            <CardDescription>
+              Rubrique TG — comparaison {yearN} vs {yearN1} ({modeLabel}) — par{" "}
+              {getXAxisLabel().toLowerCase()}
+            </CardDescription>
+          </div>
+          <ChartLegend
+            labelN={yearN}
+            labelN1={yearN1}
+            colorN="#059669"
+            colorN1="#6ee7b7"
+            solid
+          />
+        </CardHeader>
+        <CardContent>
+          <ChartContainer config={chartConfigSubventions} className="h-[400px] w-full">
+            <BarChart
+              data={visibleChartData}
+              margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+              barCategoryGap="20%"
+            >
+              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                width={72}
+                tickFormatter={(value) => formatCompactOnly(value as number)}
+                fontSize={12}
+              />
+              <ChartTooltip
+                content={
+                  <ChartTooltipContent
+                    formatter={(value, name) => [
+                      formatCompactOnly(value as number),
+                      name as string,
+                    ]}
+                  />
+                }
+              />
+              <Bar
+                dataKey={keyN1}
+                name={`Subventions ${yearN1}`}
+                fill="#6ee7b7"
+                barSize={24}
+                radius={[4, 4, 0, 0]}
+              />
+              <Bar
+                dataKey={keyN}
+                name={`Subventions ${yearN}`}
+                fill="#059669"
+                barSize={24}
+                radius={[4, 4, 0, 0]}
+              />
+            </BarChart>
+          </ChartContainer>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  // Composant Produits par Nature — détail des comptes de produits
+  // (TA, TB, TC, TD et les subventions TG), comparaison N vs N-1.
   const CAParNature = () => {
     const natureData = data?.caParNature ?? [];
 
@@ -1272,9 +1850,9 @@ export default function ClientReportingChart({
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4">
           <div>
-            <CardTitle>CA par Nature</CardTitle>
+            <CardTitle>Produits par Nature</CardTitle>
             <CardDescription>
-              Détail des comptes (rubrique TC) — {yearN} vs {yearN1}
+              Détail des comptes (TA, TB, TC, TD, TG) — {yearN} vs {yearN1}
             </CardDescription>
           </div>
           <ChartLegend
@@ -1303,13 +1881,7 @@ export default function ClientReportingChart({
                 tickLine={false}
                 axisLine={false}
                 fontSize={12}
-                tickFormatter={(value) => {
-                  const absVal = Math.abs(value);
-                  if (absVal >= 1000000)
-                    return `${(value / 1000000).toFixed(0)}M`;
-                  if (absVal >= 1000) return `${(value / 1000).toFixed(0)}K`;
-                  return value.toString();
-                }}
+                tickFormatter={formatAxeMontant}
               />
               <YAxis
                 type="category"
@@ -1454,7 +2026,7 @@ export default function ClientReportingChart({
             <YAxis
               tickLine={false}
               axisLine={false}
-              tickFormatter={(value) => `${(value / 1000000).toFixed(0)}M`}
+              tickFormatter={formatMillions}
               fontSize={12}
             />
             <ChartTooltip
@@ -1500,26 +2072,20 @@ export default function ClientReportingChart({
           <div className="space-y-6">
             {/* KPIs — configurable grid */}
             <div>
-              <div className="flex items-center justify-between mb-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setKpiEditMode(!kpiEditMode)}
-                  className={cn(
-                    "gap-2 h-9 rounded-lg transition-colors",
-                    kpiEditMode
-                      ? "bg-[#0077C3] text-white border-[#0077C3] hover:bg-[#005992]"
-                      : "border-[#D0E3F5] text-[#335890] hover:bg-[#EBF5FF]",
-                  )}
-                >
-                  <PiGearDuotone className="w-4 h-4" />
-                  {kpiEditMode ? "Terminer" : "Configurer les KPIs"}
-                </Button>
+              <div className="flex items-center gap-2 mb-3">
+                <BoutonConfiguration
+                  edition={graphes.edition}
+                  onClick={() => graphes.setEdition(!graphes.edition)}
+                  nbMasques={
+                    kpiItems.filter((k) => !k.visible && estVisible("overview", "kpi", k.id)).length +
+                    nbGraphesMasques(graphes)
+                  }
+                />
               </div>
 
               <div className="grid grid-cols-3 gap-4">
                 {kpiItems
-                  .filter((k) => kpiEditMode || k.visible)
+                  .filter((k) => estVisible("overview", "kpi", k.id) && (kpiEditMode || k.visible))
                   .map((kpi) => {
                     const Icon = kpi.icon;
                     const valueN = data.indicateurs.anneeN[kpi.key] as number;
@@ -1571,7 +2137,7 @@ export default function ClientReportingChart({
                               <CardDescription className="text-sm font-medium">
                                 {kpi.label}
                               </CardDescription>
-                              <VariationBadge value={variation} />
+                              {n1Disponible && <VariationBadge value={variation} />}
                             </div>
                           </CardHeader>
                           <CardContent className="pt-0">
@@ -1585,10 +2151,17 @@ export default function ClientReportingChart({
                                       : "text-[#00122E]",
                                   )}
                                 >
-                                  {formatCompactOnly(valueN)}
+                                  {kpi.percent
+                                    ? `${valueN.toFixed(1)}%`
+                                    : formatCompactOnly(valueN)}
                                 </div>
                                 <p className="text-xs text-muted-foreground mt-1">
-                                  {yearN1}: {formatCompactOnly(valueN1)}
+                                  {yearN1} :{" "}
+                                  {!n1Disponible
+                                    ? "non disponible"
+                                    : kpi.percent
+                                      ? `${valueN1.toFixed(1)}%`
+                                      : formatCompactOnly(valueN1)}
                                 </p>
                               </div>
                               <Icon
@@ -1638,15 +2211,66 @@ export default function ClientReportingChart({
               </div>
             )}
 
-            {/* Evolution Trésorerie */}
-            <EvolutionTresorerie />
+            <ZoneGraphes etat={graphes}>
+              {/* Evolution Trésorerie */}
+              <Graphe etat={graphes} id="tresorerie">
+                <EvolutionTresorerie />
+              </Graphe>
 
-            {/* Tunnel de rentabilité */}
-            <TunnelRentabilite />
+              {/* Charges vs Produits — remplace le Tunnel de rentabilité dans
+                  l'onglet Synthèse. Sensible au mode (périodique / cumulé). */}
+              <Graphe etat={graphes} id="chargesProduits">
+                <ChargesVsProduits />
+              </Graphe>
+            </ZoneGraphes>
           </div>
         );
 
-      case "chiffre-affaires":
+      case "chiffre-affaires": {
+        // Le régime de TVA du client détermine la pastille HT / TTC.
+        const uniteCA = data.client.assujettiTVA ? "HT" : "TTC";
+        const caKpiDefs: KpiDef[] = [
+          {
+            id: "ca",
+            label: `Chiffre d'affaires ${yearN}`,
+            tag: uniteCA,
+            icon: PiCoinsDuotone,
+            color: "text-blue-600",
+          },
+          {
+            id: "caN1",
+            label: `Chiffre d'affaires ${yearN1}`,
+            tag: uniteCA,
+            icon: PiCoinsDuotone,
+            color: "text-blue-400",
+          },
+          {
+            id: "subventions",
+            label: `Subventions d'exploitation ${yearN}`,
+            tag: "TG",
+            icon: PiHandCoinsDuotone,
+            color: "text-emerald-500",
+          },
+          {
+            id: "subventionsN1",
+            label: `Subventions d'exploitation ${yearN1}`,
+            tag: "TG",
+            icon: PiHandCoinsDuotone,
+            color: "text-emerald-300",
+          },
+        ];
+        const caKpiValues: Record<string, KpiValue> = {
+          ca: {
+            valeur: data.indicateurs.anneeN.chiffreAffaires,
+            variation: n1Disponible ? data.indicateurs.variations.chiffreAffaires : undefined,
+          },
+          caN1: { valeur: data.indicateurs.anneeN1.chiffreAffaires },
+          subventions: {
+            valeur: data.indicateurs.anneeN.subventions,
+            variation: n1Disponible ? data.indicateurs.variations.subventions : undefined,
+          },
+          subventionsN1: { valeur: data.indicateurs.anneeN1.subventions },
+        };
         return (
           <div className="space-y-6">
             {/* Indicateur mode CA */}
@@ -1654,286 +2278,245 @@ export default function ClientReportingChart({
               <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>
-                  Client non assujetti TVA — Le CA est calcule sur les comptes
-                  clients (41*) au lieu des comptes de ventes (70*).
+                  Client non assujetti TVA — Le CA est calculé sur les créances
+                  clients TTC (rubrique BI hors 418/419) au lieu des rubriques de
+                  ventes (TA à TD).
                 </span>
               </div>
             )}
 
-            {/* KPI CA en haut */}
-            <div className="grid grid-cols-2 gap-4">
-              <Card>
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardDescription className="flex items-center gap-2 text-sm font-medium">
-                      Chiffre d&apos;Affaires {yearN}
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] px-1 py-0"
-                      >
-                        {data.client.assujettiTVA ? "HT" : "TTC"}
-                      </Badge>
-                    </CardDescription>
-                    <VariationBadge
-                      value={data.indicateurs.variations.chiffreAffaires}
-                    />
-                  </div>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div className="min-w-0">
-                      <div
-                        className={cn(
-                          "text-3xl font-bold truncate",
-                          data.indicateurs.anneeN.chiffreAffaires < 0
-                            ? "text-red-600"
-                            : "text-[#00122E]",
-                        )}
-                      >
-                        {formatCompactOnly(
-                          data.indicateurs.anneeN.chiffreAffaires,
-                        )}
-                      </div>
-                    </div>
-                    <PiCoinsDuotone className="w-8 h-8 shrink-0 text-blue-600" />
-                  </div>
-                </CardContent>
-              </Card>
+            {/* KPI en haut : le couple Chiffre d'affaires fait face au
+                couple Subventions d'exploitation (rubrique TG). */}
+            <KpiGrid
+              storageKey={`chiffre-affaires-${clientId}`}
+              onglet="chiffres"
+              defs={caKpiDefs}
+              values={caKpiValues}
+              graphes={graphes}
+            />
 
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription className="flex items-center gap-2 text-sm font-medium">
-                    Chiffre d&apos;Affaires {yearN1}
-                    <Badge variant="outline" className="text-[10px] px-1 py-0">
-                      {data.client.assujettiTVA ? "HT" : "TTC"}
-                    </Badge>
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div className="min-w-0">
-                      <div
-                        className={cn(
-                          "text-3xl font-bold truncate",
-                          data.indicateurs.anneeN1.chiffreAffaires < 0
-                            ? "text-red-600"
-                            : "text-[#00122E]",
-                        )}
-                      >
-                        {formatCompactOnly(
-                          data.indicateurs.anneeN1.chiffreAffaires,
-                        )}
-                      </div>
-                    </div>
-                    <PiCoinsDuotone className="w-8 h-8 shrink-0 text-blue-400" />
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+            <ZoneGraphes etat={graphes}>
+              {/* Graphique Evolution CA */}
+              <Graphe etat={graphes} id="evolutionCa">
+                <EvolutionCA />
+              </Graphe>
 
-            {/* Graphique Evolution CA */}
-            <EvolutionCA />
+              {/* Graphique Evolution des subventions d'exploitation (TG) */}
+              <Graphe etat={graphes} id="subventions">
+                <EvolutionSubventions />
+              </Graphe>
 
-            {/* CA par Nature — Histogramme horizontal N vs N-1 */}
-            <CAParNature />
+              {/* Produits par Nature — Histogramme horizontal N vs N-1 */}
+              <Graphe etat={graphes} id="produitsNature">
+                <CAParNature />
+              </Graphe>
+            </ZoneGraphes>
 
             {/* Top 10 Clients par CA */}
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-amber-500" />
-                  <div>
-                    <CardTitle>Top 10 Clients</CardTitle>
-                    <CardDescription>
-                      Clients avec le plus fort impact sur le chiffre
-                      d&apos;affaires
-                    </CardDescription>
+            {estVisible("chiffres", "tableau", "topClients") && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Trophy className="w-5 h-5 text-amber-500" />
+                    <div>
+                      <CardTitle>Top 10 Clients</CardTitle>
+                      <CardDescription>
+                        Clients avec le plus fort impact sur le chiffre
+                        d&apos;affaires
+                      </CardDescription>
+                    </div>
                   </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                {data.topClients && data.topClients.length > 0 ? (
-                  <div className="space-y-3">
-                    {data.topClients.map((client, index) => (
-                      <div
-                        key={client.numeroClient}
-                        className="flex items-center gap-4 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors"
-                      >
-                        {/* Rang */}
+                </CardHeader>
+                <CardContent>
+                  {data.topClients && data.topClients.length > 0 ? (
+                    <div className="space-y-3">
+                      {data.topClients.map((client, index) => (
                         <div
-                          className={cn(
-                            "flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm",
-                            index === 0 && "bg-amber-100 text-amber-700",
-                            index === 1 && "bg-gray-100 text-gray-600",
-                            index === 2 && "bg-orange-100 text-orange-700",
-                            index > 2 && "bg-blue-50 text-blue-600",
-                          )}
+                          key={client.numeroClient}
+                          className="flex items-center gap-4 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors"
                         >
-                          {index + 1}
-                        </div>
+                          {/* Rang */}
+                          <div
+                            className={cn(
+                              "flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm",
+                              index === 0 && "bg-amber-100 text-amber-700",
+                              index === 1 && "bg-gray-100 text-gray-600",
+                              index === 2 && "bg-orange-100 text-orange-700",
+                              index > 2 && "bg-blue-50 text-blue-600",
+                            )}
+                          >
+                            {index + 1}
+                          </div>
 
-                        {/* Icône entreprise et nom */}
-                        <div className="flex items-center gap-3 flex-1 min-w-0">
-                          <Building2 className="w-5 h-5 text-muted-foreground shrink-0" />
-                          <div className="min-w-0">
-                            <p className="font-medium truncate">
-                              {client.nomClient}
+                          {/* Icône entreprise et nom */}
+                          <div className="flex items-center gap-3 flex-1 min-w-0">
+                            <Building2 className="w-5 h-5 text-muted-foreground shrink-0" />
+                            <div className="min-w-0">
+                              <p className="font-medium truncate">
+                                {client.nomClient}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {client.numeroClient}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Montant et pourcentage */}
+                          <div className="text-right shrink-0">
+                            <p className="font-semibold text-blue-600">
+                              {formatCompactOnly(client.montantCA)}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {client.numeroClient}
+                              {client.pourcentageCA.toFixed(1)}% du CA
                             </p>
                           </div>
-                        </div>
 
-                        {/* Montant et pourcentage */}
-                        <div className="text-right shrink-0">
-                          <p className="font-semibold text-blue-600">
-                            {formatCompactOnly(client.montantCA)}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {client.pourcentageCA.toFixed(1)}% du CA
-                          </p>
-                        </div>
-
-                        {/* Barre de progression */}
-                        <div className="w-24 shrink-0">
-                          <div className="h-2 bg-muted rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-blue-500 rounded-full transition-all"
-                              style={{
-                                width: `${Math.min(client.pourcentageCA, 100)}%`,
-                              }}
-                            />
+                          {/* Barre de progression */}
+                          <div className="w-24 shrink-0">
+                            <div className="h-2 bg-muted rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-blue-500 rounded-full transition-all"
+                                style={{
+                                  width: `${Math.min(client.pourcentageCA, 100)}%`,
+                                }}
+                              />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-                    <Building2 className="w-12 h-12 mb-2 opacity-20" />
-                    <p>Aucune donnée client disponible</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
+                      <Building2 className="w-12 h-12 mb-2 opacity-20" />
+                      <p>Aucune donnée client disponible</p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
           </div>
         );
+      }
 
       case "resultat":
         return (
           <div className="space-y-6">
-            {/* KPIs Résultat */}
-            <div className="grid grid-cols-4 gap-4">
-              <Card>
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardDescription className="text-sm font-medium">
-                      Résultat Exploitation
-                    </CardDescription>
-                    <VariationBadge
-                      value={data.indicateurs.variations.resultatExploitation}
-                    />
-                  </div>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div
-                      className={cn(
-                        "text-3xl font-bold truncate",
-                        data.indicateurs.anneeN.resultatExploitation < 0
-                          ? "text-red-600"
-                          : "text-[#00122E]",
-                      )}
-                    >
-                      {formatCompactOnly(
-                        data.indicateurs.anneeN.resultatExploitation,
-                      )}
-                    </div>
-                    <PiChartDonutDuotone className="w-8 h-8 shrink-0 text-fuchsia-500" />
-                  </div>
-                </CardContent>
-              </Card>
+            {/* KPIs Résultat — grille configurable */}
+            <div>
+              <div className="flex items-center gap-2 mb-3">
+                <BoutonConfiguration
+                  edition={graphes.edition}
+                  onClick={() => graphes.setEdition(!graphes.edition)}
+                  nbMasques={
+                    resultatKpiItems.filter((k) => !k.visible && estVisible("resultats", "kpi", k.id)).length +
+                    nbGraphesMasques(graphes)
+                  }
+                />
+              </div>
 
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription className="text-sm font-medium">
-                    Résultat Financier
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div
-                      className={cn(
-                        "text-3xl font-bold truncate",
-                        data.indicateurs.anneeN.resultatFinancier < 0
-                          ? "text-red-600"
-                          : "text-[#00122E]",
-                      )}
-                    >
-                      {formatCompactOnly(
-                        data.indicateurs.anneeN.resultatFinancier,
-                      )}
-                    </div>
-                    <PiReceiptDuotone className="w-8 h-8 shrink-0 text-amber-600" />
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription className="text-sm font-medium">
-                    Résultat HAO
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div
-                      className={cn(
-                        "text-3xl font-bold truncate",
-                        data.indicateurs.anneeN.resultatHAO < 0
-                          ? "text-red-600"
-                          : "text-[#00122E]",
-                      )}
-                    >
-                      {formatCompactOnly(data.indicateurs.anneeN.resultatHAO)}
-                    </div>
-                    <PiCalculatorDuotone className="w-8 h-8 shrink-0 text-yellow-500" />
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardDescription className="text-sm font-medium">
-                      Résultat Net
-                    </CardDescription>
-                    <VariationBadge
-                      value={data.indicateurs.variations.resultatNet}
-                    />
-                  </div>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div
-                      className={cn(
-                        "text-3xl font-bold truncate",
-                        data.indicateurs.anneeN.resultatNet < 0
-                          ? "text-red-600"
-                          : "text-[#00122E]",
-                      )}
-                    >
-                      {formatCompactOnly(data.indicateurs.anneeN.resultatNet)}
-                    </div>
-                    <PiChartDonutDuotone className="w-8 h-8   shrink-0 text-green-500" />
-                  </div>
-                </CardContent>
-              </Card>
+              <div className="grid grid-cols-3 gap-4">
+                {resultatKpiItems
+                  .filter((k) => estVisible("resultats", "kpi", k.id) && (resultatKpiEditMode || k.visible))
+                  .map((kpi) => {
+                    const Icon = kpi.icon;
+                    const valueN = data.indicateurs.anneeN[kpi.key] as number;
+                    const variation = data.indicateurs.variations[
+                      kpi.variationKey
+                    ] as number;
+                    const isDragging = resultatKpiDragId === kpi.id;
+                    return (
+                      <div
+                        key={kpi.id}
+                        draggable={resultatKpiEditMode}
+                        onDragStart={() => setResultatKpiDragId(kpi.id)}
+                        onDragOver={(e) => handleResultatKpiDragOver(e, kpi.id)}
+                        onDragEnd={() => setResultatKpiDragId(null)}
+                        className={cn(
+                          "transition-all duration-200",
+                          resultatKpiEditMode &&
+                            "cursor-grab active:cursor-grabbing",
+                          isDragging && "opacity-50 rotate-2 scale-95",
+                          !kpi.visible && "opacity-40",
+                        )}
+                      >
+                        <Card
+                          className={cn(
+                            "relative overflow-hidden",
+                            resultatKpiEditMode &&
+                              "border-dashed border-[#0077C3] ring-1 ring-[#0077C3]/20",
+                          )}
+                        >
+                          {resultatKpiEditMode && (
+                            <button
+                              onClick={() => toggleResultatKpiVisible(kpi.id)}
+                              className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full flex items-center justify-center bg-white border border-[#D0E3F5] text-[#94A3B8] hover:text-[#0077C3] transition-colors"
+                              title={kpi.visible ? "Masquer" : "Afficher"}
+                            >
+                              {kpi.visible ? (
+                                <Eye className="w-3.5 h-3.5" />
+                              ) : (
+                                <EyeOffIcon className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          <CardHeader className="pb-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <CardDescription className="text-sm font-medium">
+                                  {kpi.label}
+                                </CardDescription>
+                                {kpi.formule && (
+                                  <p className="text-xs text-muted-foreground italic mt-1">
+                                    {kpi.formule}
+                                  </p>
+                                )}
+                              </div>
+                              {!resultatKpiEditMode && n1Disponible && (
+                                <VariationBadge value={variation} />
+                              )}
+                            </div>
+                          </CardHeader>
+                          <CardContent className="pt-0">
+                            <div className="flex items-end justify-between gap-2">
+                              <div
+                                className={cn(
+                                  "text-3xl font-bold truncate",
+                                  valueN < 0
+                                    ? "text-red-600"
+                                    : "text-[#00122E]",
+                                )}
+                              >
+                                {formatCompactOnly(valueN)}
+                              </div>
+                              <Icon
+                                className={`w-8 h-8 shrink-0 ${kpi.color}`}
+                              />
+                            </div>
+                          </CardContent>
+                        </Card>
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
 
-            {/* Tunnel de rentabilité */}
-            <TunnelRentabilite />
+            <ZoneGraphes etat={graphes}>
+              {/* Tunnel de rentabilité */}
+              <Graphe etat={graphes} id="tunnel">
+                <TunnelRentabilite />
+              </Graphe>
+
+              {/* Analyse des charges : cascade, poids dans le CA, pont N / N-1 */}
+              <Graphe etat={graphes} id="chargesRentabilite">
+                <ClientAnalyseCharges
+                  clientId={clientId}
+                  year={year}
+                  periodType={periodType}
+                  selectedMonth={selectedMonth}
+                  startMonth={startMonth}
+                />
+              </Graphe>
+            </ZoneGraphes>
           </div>
         );
 
@@ -1956,455 +2539,609 @@ export default function ClientReportingChart({
 
         return (
           <div className="space-y-6">
-            {/* KPIs Recouvrement */}
-            <div className="grid grid-cols-3 gap-4">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription className="text-sm font-medium">
-                    Taux de Recouvrement
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div className="min-w-0">
-                      <div
-                        className={cn(
-                          "text-3xl font-bold truncate",
-                          recouvrementData.totals.tauxRecouvrement < 0
-                            ? "text-red-600"
-                            : "text-[#00122E]",
-                        )}
-                      >
-                        {recouvrementData.totals.tauxRecouvrement.toFixed(1)}%
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Sur la période sélectionnée
-                      </p>
-                    </div>
-                    <PiPercentDuotone className="w-8 h-8 shrink-0 text-violet-600" />
-                  </div>
-                </CardContent>
-              </Card>
+            {/* KPIs Recouvrement — grille configurable */}
+            <div>
+              <div className="flex items-center gap-2 mb-3">
+                <BoutonConfiguration
+                  edition={graphes.edition}
+                  onClick={() => graphes.setEdition(!graphes.edition)}
+                  nbMasques={
+                    recouvrementKpiItems.filter((k) => !k.visible && estVisible("recouvrement", "kpi", k.id)).length +
+                    nbGraphesMasques(graphes)
+                  }
+                />
+              </div>
 
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription className="text-sm font-medium">
-                    Créances Clients TTC (Débit 41*)
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div className="min-w-0">
+              <div className="grid grid-cols-3 gap-4">
+                {recouvrementKpiItems
+                  .filter((k) => estVisible("recouvrement", "kpi", k.id) && (recouvrementKpiEditMode || k.visible))
+                  .map((kpi) => {
+                    const Icon = kpi.icon;
+                    // Le DSO ne vient pas des totaux du recouvrement.
+                    const value =
+                      kpi.key === "dso"
+                        ? (dsoData?.valeur ?? 0)
+                        : recouvrementData.totals[kpi.key];
+                    const isDragging = recouvrementKpiDragId === kpi.id;
+                    return (
                       <div
+                        key={kpi.id}
+                        draggable={recouvrementKpiEditMode}
+                        onDragStart={() => setRecouvrementKpiDragId(kpi.id)}
+                        onDragOver={(e) =>
+                          handleRecouvrementKpiDragOver(e, kpi.id)
+                        }
+                        onDragEnd={() => setRecouvrementKpiDragId(null)}
                         className={cn(
-                          "text-3xl font-bold truncate",
-                          recouvrementData.totals.caTTCTotal < 0
-                            ? "text-red-600"
-                            : "text-[#00122E]",
+                          "transition-all duration-200",
+                          recouvrementKpiEditMode &&
+                            "cursor-grab active:cursor-grabbing",
+                          isDragging && "opacity-50 rotate-2 scale-95",
+                          !kpi.visible && "opacity-40",
                         )}
                       >
-                        {formatCompactOnly(recouvrementData.totals.caTTCTotal)}
+                        <Card
+                          className={cn(
+                            "relative overflow-hidden",
+                            recouvrementKpiEditMode &&
+                              "border-dashed border-[#0077C3] ring-1 ring-[#0077C3]/20",
+                          )}
+                        >
+                          {recouvrementKpiEditMode && (
+                            <button
+                              onClick={() =>
+                                toggleRecouvrementKpiVisible(kpi.id)
+                              }
+                              className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full flex items-center justify-center bg-white border border-[#D0E3F5] text-[#94A3B8] hover:text-[#0077C3] transition-colors"
+                              title={kpi.visible ? "Masquer" : "Afficher"}
+                            >
+                              {kpi.visible ? (
+                                <Eye className="w-3.5 h-3.5" />
+                              ) : (
+                                <EyeOffIcon className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          <CardHeader className="pb-2">
+                            <CardDescription className="text-sm font-medium">
+                              {kpi.label}
+                            </CardDescription>
+                          </CardHeader>
+                          <CardContent className="pt-0">
+                            <div className="flex items-end justify-between gap-2">
+                              <div className="min-w-0">
+                                <div
+                                  className={cn(
+                                    "text-3xl font-bold truncate",
+                                    value < 0
+                                      ? "text-red-600"
+                                      : "text-[#00122E]",
+                                  )}
+                                >
+                                  {kpi.percent
+                                    ? `${value.toFixed(1)}%`
+                                    : kpi.jours
+                                      ? `${formatNombre(Math.round(value))} j`
+                                      : formatCompactOnly(value)}
+                                </div>
+                                <p className="text-xs text-muted-foreground mt-1">
+                                  {kpi.sub}
+                                </p>
+                              </div>
+                              <Icon
+                                className={`w-8 h-8 shrink-0 ${kpi.color}`}
+                              />
+                            </div>
+                          </CardContent>
+                        </Card>
                       </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Somme des débits comptes clients
-                      </p>
-                    </div>
-                    <PiCoinsDuotone className="w-8 h-8 shrink-0 text-blue-600" />
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription className="text-sm font-medium">
-                    Encaissements Clients TTC (Crédit 41*)
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <div className="flex items-end justify-between gap-2">
-                    <div className="min-w-0">
-                      <div
-                        className={cn(
-                          "text-3xl font-bold truncate",
-                          recouvrementData.totals.caEncaisseTTC < 0
-                            ? "text-red-600"
-                            : "text-[#00122E]",
-                        )}
-                      >
-                        {formatCompactOnly(
-                          recouvrementData.totals.caEncaisseTTC,
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Somme des crédits comptes clients
-                      </p>
-                    </div>
-                    <PiWalletDuotone className="w-8 h-8 shrink-0 text-green-600" />
-                  </div>
-                </CardContent>
-              </Card>
+                    );
+                  })}
+              </div>
             </div>
 
-            {/* Graphique Evolution Taux de Recouvrement - YTD année courante */}
-            <Card>
-              <CardHeader className="flex flex-row items-start justify-between gap-4">
-                <div>
-                  <CardTitle>Évolution du Taux de Recouvrement</CardTitle>
-                  <CardDescription>
-                    Janvier → mois sélectionné — (Encaissements Clients TTC / Créances Clients TTC) × 100
-                  </CardDescription>
-                </div>
-                <ChartLegend
-                  labelN="Taux cumulé"
-                  labelN1="Taux périodique"
-                  colorN="hsl(262, 83%, 58%)"
-                  colorN1="hsl(262, 83%, 78%)"
-                />
-              </CardHeader>
-              <CardContent>
-                <ChartContainer
-                  config={{
-                    tauxRecouvrementCumule: {
-                      label: "Taux cumulé",
-                      color: "hsl(262, 83%, 58%)",
-                    },
-                    tauxRecouvrement: {
-                      label: "Taux périodique",
-                      color: "hsl(262, 83%, 78%)",
-                    },
-                  }}
-                  className="h-[400px] w-full"
-                >
-                  <LineChart
-                    data={recouvrementData.chartData}
-                    margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="label"
-                      tickLine={false}
-                      axisLine={false}
-                      fontSize={11}
-                      angle={-45}
-                      textAnchor="end"
-                      height={60}
+            <ZoneGraphes etat={graphes}>
+              <Graphe etat={graphes} id="tauxRecouvrement">
+                {/* Graphique Evolution Taux de Recouvrement - YTD année courante */}
+                <Card>
+                  <CardHeader className="flex flex-row items-start justify-between gap-4">
+                    <div>
+                      <CardTitle>Évolution du Taux de Recouvrement</CardTitle>
+                      <CardDescription>
+                        Janvier → mois sélectionné — (Encaissements Clients TTC /
+                        Créances Clients TTC) × 100
+                      </CardDescription>
+                    </div>
+                    <ChartLegend
+                      labelN="Taux cumulé"
+                      labelN1="Taux périodique"
+                      colorN="hsl(262, 83%, 58%)"
+                      colorN1="hsl(262, 83%, 78%)"
                     />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(value) => `${value.toFixed(0)}%`}
-                      fontSize={12}
-                      domain={[0, "auto"]}
-                    />
-                    <ChartTooltip
-                      content={
-                        <ChartTooltipContent
-                          formatter={(value, name) => [
-                            `${(value as number).toFixed(1)}%`,
-                            name === "Taux cumulé"
-                              ? "Taux cumulé"
-                              : "Taux périodique",
-                          ]}
-                        />
-                      }
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="tauxRecouvrementCumule"
-                      name="Taux cumulé"
-                      stroke="hsl(262, 83%, 58%)"
-                      strokeWidth={2}
-                      dot={{ r: 4 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="tauxRecouvrement"
-                      name="Taux périodique"
-                      stroke="hsl(262, 83%, 78%)"
-                      strokeWidth={2}
-                      dot={{ r: 3 }}
-                      strokeDasharray="5 5"
-                    />
-                  </LineChart>
-                </ChartContainer>
-              </CardContent>
-            </Card>
-
-            {/* Graphique Créances Clients TTC vs Encaissements Clients TTC */}
-            <Card>
-              <CardHeader className="flex flex-row items-start justify-between gap-4">
-                <div>
-                  <CardTitle>Créances Clients TTC vs Encaissements Clients TTC</CardTitle>
-                  <CardDescription>
-                    Comparaison mensuelle des montants
-                  </CardDescription>
-                </div>
-                <ChartLegend
-                  labelN="Créances Clients TTC"
-                  labelN1="Encaissements Clients TTC"
-                  colorN="hsl(221, 83%, 53%)"
-                  colorN1="hsl(221, 83%, 73%)"
-                  solid
-                />
-              </CardHeader>
-              <CardContent>
-                <ChartContainer
-                  config={{
-                    caTTCTotal: {
-                      label: "Créances Clients TTC",
-                      color: "hsl(221, 83%, 53%)",
-                    },
-                    caEncaisseTTC: {
-                      label: "Encaissements Clients TTC",
-                      color: "hsl(221, 83%, 73%)",
-                    },
-                  }}
-                  className="h-[350px] w-full"
-                >
-                  <BarChart
-                    data={recouvrementData.chartData}
-                    margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="label"
-                      tickLine={false}
-                      axisLine={false}
-                      fontSize={11}
-                      angle={-45}
-                      textAnchor="end"
-                      height={60}
-                    />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(value) =>
-                        `${(value / 1000000).toFixed(0)}M`
-                      }
-                      fontSize={12}
-                    />
-                    <ChartTooltip
-                      content={
-                        <ChartTooltipContent
-                          formatter={(value, name) => [
-                            formatCompactOnly(value as number),
-                            name === "Créances Clients TTC"
-                              ? "Créances Clients TTC"
-                              : "Encaissements Clients TTC",
-                          ]}
-                        />
-                      }
-                    />
-                    <Bar
-                      dataKey="caTTCTotal"
-                      name="Créances Clients TTC"
-                      fill="hsl(221, 83%, 53%)"
-                      barSize={24}
-                      radius={[4, 4, 0, 0]}
-                    />
-                    <Bar
-                      dataKey="caEncaisseTTC"
-                      name="Encaissements Clients TTC"
-                      fill="hsl(221, 83%, 73%)"
-                      barSize={24}
-                      radius={[4, 4, 0, 0]}
-                    />
-                  </BarChart>
-                </ChartContainer>
-              </CardContent>
-            </Card>
-
-            {/* Top 10 Créances - Analyse des créances clients */}
-            <Card>
-              <CardHeader className="flex flex-row items-start justify-between gap-4">
-                <div className="flex items-center gap-2">
-                  <PiWarningDuotone className="w-5 h-5 text-orange-500" />
-                  <div>
-                    <CardTitle>Analyse des Créances - Top 10</CardTitle>
-                    <CardDescription>
-                      Clients avec les créances les plus élevées (Solde =
-                      Créances Clients TTC - Encaissements Clients TTC)
-                    </CardDescription>
-                  </div>
-                </div>
-                <ChartLegend
-                  labelN="Solde créance"
-                  colorN="hsl(25, 95%, 53%)"
-                />
-              </CardHeader>
-              <CardContent>
-                {recouvrementData.topCreances &&
-                recouvrementData.topCreances.length > 0 ? (
-                  <div className="space-y-6">
-                    {/* Histogramme horizontal */}
+                  </CardHeader>
+                  <CardContent>
                     <ChartContainer
                       config={{
-                        soldeCreance: {
-                          label: "Solde créance",
-                          color: "hsl(25, 95%, 53%)",
+                        tauxRecouvrementCumule: {
+                          label: "Taux cumulé",
+                          color: "hsl(262, 83%, 58%)",
+                        },
+                        tauxRecouvrement: {
+                          label: "Taux périodique",
+                          color: "hsl(262, 83%, 78%)",
                         },
                       }}
-                      className="w-full"
-                      style={{
-                        height: `${Math.max(
-                          recouvrementData.topCreances.length * 48 + 40,
-                          280,
-                        )}px`,
-                      }}
+                      className="h-[400px] w-full"
                     >
-                      <BarChart
-                        data={recouvrementData.topCreances}
-                        layout="vertical"
-                        margin={{ top: 10, right: 30, left: 15, bottom: 10 }}
-                        barCategoryGap="40%"
+                      <LineChart
+                        data={recouvrementData.chartData}
+                        margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
                       >
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          horizontal={true}
-                          vertical={false}
-                        />
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
                         <XAxis
-                          type="number"
+                          dataKey="label"
                           tickLine={false}
                           axisLine={false}
-                          tickFormatter={(value) => formatCompactOnly(value)}
                           fontSize={11}
+                          angle={-45}
+                          textAnchor="end"
+                          height={60}
                         />
                         <YAxis
-                          type="category"
-                          dataKey="nomClient"
                           tickLine={false}
                           axisLine={false}
-                          fontSize={11}
-                          width={140}
-                          tick={{ fill: "hsl(var(--foreground))" }}
+                          tickFormatter={(value) => `${value.toFixed(0)}%`}
+                          fontSize={12}
+                          domain={[0, "auto"]}
                         />
                         <ChartTooltip
                           content={
                             <ChartTooltipContent
-                              formatter={(value, name, props) => {
-                                const item = props.payload;
-                                return [
-                                  <div key="tooltip" className="space-y-1">
-                                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2 text-xs">
-                                      <span>Créances Clients TTC:</span>
-                                      <span className="font-medium">
-                                        {formatCompactOnly(item.caTTCTotal)}
-                                      </span>
-                                      <span>Encaissements Clients TTC:</span>
-                                      <span className="font-medium">
-                                        {formatCompactOnly(item.caEncaisseTTC)}
-                                      </span>
-                                      <span className="text-orange-600">
-                                        Solde créance:
-                                      </span>
-                                      <span className="font-medium text-orange-600">
-                                        {formatCompactOnly(item.soldeCreance)}
-                                      </span>
-                                      <span>% du total:</span>
-                                      <span className="font-medium">
-                                        {item.pourcentageTotal.toFixed(1)}%
-                                      </span>
-                                    </div>
-                                  </div>,
-                                  "",
-                                ];
-                              }}
+                              formatter={(value, name) => [
+                                `${(value as number).toFixed(1)}%`,
+                                name === "Taux cumulé"
+                                  ? "Taux cumulé"
+                                  : "Taux périodique",
+                              ]}
+                            />
+                          }
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="tauxRecouvrementCumule"
+                          name="Taux cumulé"
+                          stroke="hsl(262, 83%, 58%)"
+                          strokeWidth={2}
+                          dot={{ r: 4 }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="tauxRecouvrement"
+                          name="Taux périodique"
+                          stroke="hsl(262, 83%, 78%)"
+                          strokeWidth={2}
+                          dot={{ r: 3 }}
+                          strokeDasharray="5 5"
+                        />
+                      </LineChart>
+                    </ChartContainer>
+                  </CardContent>
+                </Card>
+              </Graphe>
+
+              <Graphe etat={graphes} id="creancesEncaissements">
+                {/* Graphique Créances Clients TTC vs Encaissements Clients TTC */}
+                <Card>
+                  <CardHeader className="flex flex-row items-start justify-between gap-4">
+                    <div>
+                      <CardTitle>
+                        Créances Clients TTC vs Encaissements Clients TTC
+                      </CardTitle>
+                      <CardDescription>
+                        Comparaison mensuelle des montants
+                      </CardDescription>
+                    </div>
+                    <ChartLegend
+                      labelN="Créances Clients TTC"
+                      labelN1="Encaissements Clients TTC"
+                      colorN="hsl(221, 83%, 53%)"
+                      colorN1="hsl(221, 83%, 73%)"
+                      solid
+                    />
+                  </CardHeader>
+                  <CardContent>
+                    <ChartContainer
+                      config={{
+                        caTTCTotal: {
+                          label: "Créances Clients TTC",
+                          color: "hsl(221, 83%, 53%)",
+                        },
+                        caEncaisseTTC: {
+                          label: "Encaissements Clients TTC",
+                          color: "hsl(221, 83%, 73%)",
+                        },
+                      }}
+                      className="h-[350px] w-full"
+                    >
+                      <BarChart
+                        data={recouvrementData.chartData}
+                        margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          dataKey="label"
+                          tickLine={false}
+                          axisLine={false}
+                          fontSize={11}
+                          angle={-45}
+                          textAnchor="end"
+                          height={60}
+                        />
+                        <YAxis
+                          tickLine={false}
+                          axisLine={false}
+                          tickFormatter={formatMillions}
+                          fontSize={12}
+                        />
+                        <ChartTooltip
+                          content={
+                            <ChartTooltipContent
+                              formatter={(value, name) => [
+                                formatCompactOnly(value as number),
+                                name === "Créances Clients TTC"
+                                  ? "Créances Clients TTC"
+                                  : "Encaissements Clients TTC",
+                              ]}
                             />
                           }
                         />
                         <Bar
-                          dataKey="soldeCreance"
-                          name="Solde créance"
-                          fill="hsl(25, 95%, 53%)"
-                          radius={[0, 4, 4, 0]}
-                          barSize={22}
+                          dataKey="caTTCTotal"
+                          name="Créances Clients TTC"
+                          fill="hsl(221, 83%, 53%)"
+                          barSize={24}
+                          radius={[4, 4, 0, 0]}
+                        />
+                        <Bar
+                          dataKey="caEncaisseTTC"
+                          name="Encaissements Clients TTC"
+                          fill="hsl(221, 83%, 73%)"
+                          barSize={24}
+                          radius={[4, 4, 0, 0]}
                         />
                       </BarChart>
                     </ChartContainer>
+                  </CardContent>
+                </Card>
+              </Graphe>
 
-                    {/* Liste détaillée */}
-                    <div className="border rounded-lg overflow-hidden">
-                      <div className="grid grid-cols-12 gap-4 p-3 bg-muted/50 text-xs font-medium text-muted-foreground">
-                        <div className="col-span-1">#</div>
-                        <div className="col-span-4">Entreprise</div>
-                        <div className="col-span-2 text-right">
-                          Créances Clients TTC
-                        </div>
-                        <div className="col-span-2 text-right">Encaissements Clients TTC</div>
-                        <div className="col-span-2 text-right">Solde</div>
-                        <div className="col-span-1 text-right">%</div>
+              <Graphe etat={graphes} id="dso">
+                {/* Évolution du DSO — déplacée depuis les ratios bilantiels */}
+                {dsoData && (
+                  <Card>
+                    <CardHeader className="flex flex-row items-start justify-between gap-4">
+                      <div>
+                        <CardTitle>
+                          Évolution du Délai Moyen de paiement Clients (DSO)
+                        </CardTitle>
+                        <CardDescription>
+                          (Créances clients moyennes TTC / CA TTC) × nombre de jours
+                          écoulés depuis le 1er janvier ({dsoData.jours} j à la fin de
+                          la période) — {dsoData.yearN}
+                          {dsoData.n1Disponible
+                            ? ` vs ${dsoData.yearN1}`
+                            : ` (${dsoData.yearN1} non disponible)`}
+                        </CardDescription>
                       </div>
-                      {recouvrementData.topCreances.map((client, index) => (
-                        <div
-                          key={client.numeroClient}
-                          className={cn(
-                            "grid grid-cols-12 gap-4 p-3 text-sm items-center",
-                            index % 2 === 0 ? "bg-background" : "bg-muted/20",
-                          )}
+                      <ChartLegend
+                        labelN={dsoData.yearN}
+                        labelN1={dsoData.n1Disponible ? dsoData.yearN1 : undefined}
+                        colorN="#059669"
+                        colorN1="#6ee7b7"
+                      />
+                    </CardHeader>
+                    <CardContent>
+                      <ChartContainer
+                        config={{
+                          dso: { label: "DSO", color: "#059669" },
+                          dsoN1: { label: "DSO N-1", color: "#6ee7b7" },
+                        }}
+                        className="h-[380px] w-full"
+                      >
+                        <LineChart
+                          data={dsoData.chartData}
+                          margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
                         >
-                          <div className="col-span-1">
-                            <span
-                              className={cn(
-                                "inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold",
-                                index === 0 && "bg-orange-100 text-orange-700",
-                                index === 1 && "bg-orange-50 text-orange-600",
-                                index === 2 && "bg-amber-50 text-amber-600",
-                                index > 2 && "bg-gray-100 text-gray-600",
-                              )}
-                            >
-                              {index + 1}
-                            </span>
-                          </div>
-                          <div className="col-span-4">
-                            <div className="font-medium truncate">
-                              {client.nomClient}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {client.numeroClient}
-                            </div>
-                          </div>
-                          <div className="col-span-2 text-right font-medium text-blue-600">
-                            {formatCompactOnly(client.caTTCTotal)}
-                          </div>
-                          <div className="col-span-2 text-right font-medium text-green-600">
-                            {formatCompactOnly(client.caEncaisseTTC)}
-                          </div>
-                          <div className="col-span-2 text-right font-bold text-orange-600">
-                            {formatCompactOnly(client.soldeCreance)}
-                          </div>
-                          <div className="col-span-1 text-right">
-                            <Badge variant="outline" className="text-xs">
-                              {client.pourcentageTotal.toFixed(1)}%
-                            </Badge>
-                          </div>
-                        </div>
-                      ))}
-                      {/* Total */}
-                      <div className="grid grid-cols-12 gap-4 p-3 bg-muted font-medium text-sm border-t">
-                        <div className="col-span-1"></div>
-                        <div className="col-span-4">Total Top 10</div>
-                        <div className="col-span-2 text-right"></div>
-                        <div className="col-span-2 text-right"></div>
-                        <div className="col-span-2 text-right font-bold text-orange-600">
-                          {formatCompactOnly(recouvrementData.totalCreances)}
-                        </div>
-                        <div className="col-span-1 text-right">
-                          <Badge variant="outline" className="text-xs">
-                            100%
-                          </Badge>
-                        </div>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                          <XAxis
+                            dataKey="label"
+                            tickLine={false}
+                            axisLine={false}
+                            fontSize={12}
+                          />
+                          <YAxis
+                            tickLine={false}
+                            axisLine={false}
+                            tickFormatter={(v) => `${formatNombre(Math.round(v as number))} j`}
+                            fontSize={12}
+                          />
+                          <ChartTooltip
+                            content={
+                              <ChartTooltipContent
+                                formatter={(value, name) => [
+                                  `${formatNombre(Math.round(value as number))} j`,
+                                  name as string,
+                                ]}
+                              />
+                            }
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="dso"
+                            name={`DSO ${dsoData.yearN}`}
+                            stroke="#059669"
+                            strokeWidth={2}
+                            dot={{ r: 3 }}
+                          />
+                          {dsoData.n1Disponible && (
+                            <Line
+                              type="monotone"
+                              dataKey="dsoN1"
+                              name={`DSO ${dsoData.yearN1}`}
+                              stroke="#6ee7b7"
+                              strokeWidth={2}
+                              strokeDasharray="6 6"
+                              dot={{ r: 3 }}
+                            />
+                          )}
+                        </LineChart>
+                      </ChartContainer>
+
+                      {/* Détail du calcul à la date de fin de période. */}
+                      <div className="mt-6 overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <tbody>
+                            <tr className="border-b">
+                              <td className="py-2.5 text-muted-foreground">
+                                Créances clients TTC (BI − comptes 414)
+                              </td>
+                              <td className="text-right py-2.5 font-semibold">
+                                {formatCompactOnly(dsoData.detail.creancesTTC)}
+                              </td>
+                            </tr>
+                            <tr className="border-b">
+                              <td className="py-2.5 text-muted-foreground">
+                                Chiffre d&apos;affaires TTC (TA + TB + TC + TD + TVA
+                                collectée 4431 à 4435)
+                              </td>
+                              <td className="text-right py-2.5 font-semibold">
+                                {formatCompactOnly(dsoData.detail.caTTC)}
+                              </td>
+                            </tr>
+                            <tr className="border-b">
+                              <td className="py-2.5 text-muted-foreground">
+                                Nombre de jours
+                              </td>
+                              <td className="text-right py-2.5 font-semibold">
+                                {dsoData.jours} j
+                              </td>
+                            </tr>
+                            <tr className="border-t-2 font-bold">
+                              <td className="py-2.5">DSO</td>
+                              <td className="text-right py-2.5 text-blue-600">
+                                {formatNombre(Math.round(dsoData.valeur))} j
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </Graphe>
+
+              <Graphe etat={graphes} id="topCreances">
+                {/* Top 10 Créances - Analyse des créances clients */}
+                <Card>
+                  <CardHeader className="flex flex-row items-start justify-between gap-4">
+                    <div className="flex items-center gap-2">
+                      <PiWarningDuotone className="w-5 h-5 text-orange-500" />
+                      <div>
+                        <CardTitle>Analyse des Créances - Top 10</CardTitle>
+                        <CardDescription>
+                          Clients avec les créances les plus élevées — solde de
+                          l&apos;exercice (Créances Clients TTC − Encaissements
+                          Clients TTC)
+                        </CardDescription>
                       </div>
                     </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-                    <AlertTriangle className="w-12 h-12 mb-2 opacity-20" />
-                    <p>Aucune créance client disponible</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                    <ChartLegend
+                      labelN="Solde créance"
+                      colorN="hsl(25, 95%, 53%)"
+                    />
+                  </CardHeader>
+                  <CardContent>
+                    {recouvrementData.topCreances &&
+                    recouvrementData.topCreances.length > 0 ? (
+                      <div className="space-y-6">
+                        {/* Histogramme horizontal */}
+                        <ChartContainer
+                          config={{
+                            soldeCreance: {
+                              label: "Solde créance",
+                              color: "hsl(25, 95%, 53%)",
+                            },
+                          }}
+                          className="w-full"
+                          style={{
+                            height: `${Math.max(
+                              recouvrementData.topCreances.length * 48 + 40,
+                              280,
+                            )}px`,
+                          }}
+                        >
+                          <BarChart
+                            data={recouvrementData.topCreances}
+                            layout="vertical"
+                            margin={{ top: 10, right: 30, left: 15, bottom: 10 }}
+                            barCategoryGap="40%"
+                          >
+                            <CartesianGrid
+                              strokeDasharray="3 3"
+                              horizontal={true}
+                              vertical={false}
+                            />
+                            <XAxis
+                              type="number"
+                              tickLine={false}
+                              axisLine={false}
+                              tickFormatter={(value) => formatCompactOnly(value)}
+                              fontSize={11}
+                            />
+                            <YAxis
+                              type="category"
+                              dataKey="nomClient"
+                              tickLine={false}
+                              axisLine={false}
+                              fontSize={11}
+                              width={140}
+                              tick={{ fill: "hsl(var(--foreground))" }}
+                            />
+                            <ChartTooltip
+                              content={
+                                <ChartTooltipContent
+                                  formatter={(value, name, props) => {
+                                    const item = props.payload;
+                                    return [
+                                      <div key="tooltip" className="space-y-1">
+                                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2 text-xs">
+                                          <span>Créances Clients TTC:</span>
+                                          <span className="font-medium">
+                                            {formatCompactOnly(item.caTTCTotal)}
+                                          </span>
+                                          <span>Encaissements Clients TTC:</span>
+                                          <span className="font-medium">
+                                            {formatCompactOnly(item.caEncaisseTTC)}
+                                          </span>
+                                          <span className="text-orange-600">
+                                            Solde créance:
+                                          </span>
+                                          <span className="font-medium text-orange-600">
+                                            {formatCompactOnly(item.soldeCreance)}
+                                          </span>
+                                          <span>% du total:</span>
+                                          <span className="font-medium">
+                                            {item.pourcentageTotal.toFixed(1)}%
+                                          </span>
+                                        </div>
+                                      </div>,
+                                      "",
+                                    ];
+                                  }}
+                                />
+                              }
+                            />
+                            <Bar
+                              dataKey="soldeCreance"
+                              name="Solde créance"
+                              fill="hsl(25, 95%, 53%)"
+                              radius={[0, 4, 4, 0]}
+                              barSize={22}
+                            />
+                          </BarChart>
+                        </ChartContainer>
+
+                        {/* Liste détaillée */}
+                        <div className="border rounded-lg overflow-hidden">
+                          <div className="grid grid-cols-12 gap-4 p-3 bg-muted/50 text-xs font-medium text-muted-foreground">
+                            <div className="col-span-1">#</div>
+                            <div className="col-span-4">Entreprise</div>
+                            <div className="col-span-2 text-right">
+                              Créances Clients TTC
+                            </div>
+                            <div className="col-span-2 text-right">
+                              Encaissements Clients TTC
+                            </div>
+                            <div className="col-span-2 text-right">Solde</div>
+                            <div className="col-span-1 text-right">%</div>
+                          </div>
+                          {recouvrementData.topCreances.map((client, index) => (
+                            <div
+                              key={client.numeroClient}
+                              className={cn(
+                                "grid grid-cols-12 gap-4 p-3 text-sm items-center",
+                                index % 2 === 0 ? "bg-background" : "bg-muted/20",
+                              )}
+                            >
+                              <div className="col-span-1">
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold",
+                                    index === 0 && "bg-orange-100 text-orange-700",
+                                    index === 1 && "bg-orange-50 text-orange-600",
+                                    index === 2 && "bg-amber-50 text-amber-600",
+                                    index > 2 && "bg-gray-100 text-gray-600",
+                                  )}
+                                >
+                                  {index + 1}
+                                </span>
+                              </div>
+                              <div className="col-span-4">
+                                <div className="font-medium truncate">
+                                  {client.nomClient}
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                  {client.numeroClient}
+                                </div>
+                              </div>
+                              <div className="col-span-2 text-right font-medium text-blue-600">
+                                {formatCompactOnly(client.caTTCTotal)}
+                              </div>
+                              <div className="col-span-2 text-right font-medium text-green-600">
+                                {formatCompactOnly(client.caEncaisseTTC)}
+                              </div>
+                              <div className="col-span-2 text-right font-bold text-orange-600">
+                                {formatCompactOnly(client.soldeCreance)}
+                              </div>
+                              <div className="col-span-1 text-right">
+                                <Badge variant="outline" className="text-xs">
+                                  {client.pourcentageTotal.toFixed(1)}%
+                                </Badge>
+                              </div>
+                            </div>
+                          ))}
+                          {/* Total */}
+                          <div className="grid grid-cols-12 gap-4 p-3 bg-muted font-medium text-sm border-t">
+                            <div className="col-span-1"></div>
+                            <div className="col-span-4">Total Top 10</div>
+                            <div className="col-span-2 text-right"></div>
+                            <div className="col-span-2 text-right"></div>
+                            <div className="col-span-2 text-right font-bold text-orange-600">
+                              {formatCompactOnly(recouvrementData.totalCreances)}
+                            </div>
+                            <div className="col-span-1 text-right">
+                              {/* Part du Top 10 dans l'ensemble des créances. */}
+                              <Badge variant="outline" className="text-xs">
+                                {(
+                                  recouvrementData.partTop10 ??
+                                  recouvrementData.topCreances.reduce((s, c) => s + c.pourcentageTotal, 0)
+                                ).toFixed(1)}
+                                %
+                              </Badge>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
+                        <AlertTriangle className="w-12 h-12 mb-2 opacity-20" />
+                        <p>Aucune créance client disponible</p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </Graphe>
+            </ZoneGraphes>
           </div>
         );
 
@@ -2476,244 +3213,9 @@ export default function ClientReportingChart({
       {/* Main Content */}
       <div className={hideNav ? "" : "flex-1 p-6 overflow-auto"}>
         {/* Header */}
-        {hideNav ? (
-          /* Barre de filtres globaux (Synthèse / Chiffres / Résultats) — l'état
-             est partagé donc une modification sur n'importe lequel de ces
-             onglets s'applique aux autres. Recouvrement conserve sa propre
-             barre dédiée car son calcul impose le mode périodique. */
-          <div className="flex flex-wrap items-center gap-3 mb-6">
-            {activeTab !== "recouvrement" ? (
-              <>
-                <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                  <span className="text-xs text-[#335890]">Mode calcul :</span>
-                  <Select
-                    value={
-                      periodType === "ytd" || periodType === "ytd-day"
-                        ? "cumule"
-                        : "periodique"
-                    }
-                    onValueChange={(v: string) => {
-                      // En cumulé : "mois" → ytd-day (jour avec baseline),
-                      //             "annee" → ytd (mensuel Jan→Déc).
-                      // En périodique : on conserve la granularité courante.
-                      if (v === "cumule") {
-                        setPeriodType(
-                          cumulGranularity === "annee" ? "ytd" : "ytd-day",
-                        );
-                        if (cumulGranularity === "annee") setSelectedMonth("12");
-                      } else {
-                        setPeriodType(
-                          cumulGranularity === "annee" ? "year" : "month",
-                        );
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[90px] font-semibold text-[#00122E]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="periodique">Périodique</SelectItem>
-                      <SelectItem value="cumule">Cumulé</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                  <span className="text-xs text-[#335890]">Année :</span>
-                  <span className="font-semibold text-[#00122E]">{year}</span>
-                  <div className="flex gap-1 ml-1">
-                    <button
-                      title="Année précédente"
-                      onClick={() => handleYearChange("prev")}
-                      disabled={
-                        data.availableYears.indexOf(year) >=
-                        data.availableYears.length - 1
-                      }
-                      className="text-[#94A3B8] hover:text-[#0077C3] disabled:opacity-30"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      title="Année suivante"
-                      onClick={() => handleYearChange("next")}
-                      disabled={data.availableYears.indexOf(year) <= 0}
-                      className="text-[#94A3B8] hover:text-[#0077C3] disabled:opacity-30"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-                {periodType !== "ytd" && periodType !== "ytd-day" ? (
-                  <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                    <span className="text-xs text-[#335890]">
-                      Granularité :
-                    </span>
-                    <Select
-                      value={periodType === "month" ? "month" : "year"}
-                      onValueChange={(v: string) =>
-                        setPeriodType(v as PeriodType)
-                      }
-                    >
-                      <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[80px] font-semibold text-[#00122E]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="year">Année</SelectItem>
-                        <SelectItem value="month">Mois</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                    <span className="text-xs text-[#335890]">
-                      Granularité :
-                    </span>
-                    <Select
-                      value={cumulGranularity}
-                      onValueChange={(v: string) => {
-                        const g = v as "mois" | "annee";
-                        setCumulGranularity(g);
-                        // En cumulé : mois → "ytd-day" (vue journalière avec
-                        // baseline), annee → "ytd" (mensuel Jan→Déc).
-                        if (g === "annee") {
-                          setPeriodType("ytd");
-                          setSelectedMonth("12");
-                        } else {
-                          setPeriodType("ytd-day");
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[80px] font-semibold text-[#00122E]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="mois">Mois</SelectItem>
-                        <SelectItem value="annee">Année</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-                {(periodType === "ytd-day" || periodType === "month") && (
-                  <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                    <span className="text-xs text-[#335890]">Mois :</span>
-                    <Select
-                      value={selectedMonth}
-                      onValueChange={setSelectedMonth}
-                    >
-                      <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[80px] font-semibold text-[#00122E]">
-                        <SelectValue placeholder="Mois" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {MONTHS.map((month) => (
-                          <SelectItem key={month.value} value={month.value}>
-                            {month.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-                {/* Period indicator */}
-                <div className="flex items-center gap-2 bg-[#F5F9FF] rounded-lg px-4 h-10 text-xs text-[#335890]">
-                  <CalendarRange className="w-3.5 h-3.5 text-[#0077C3]" />
-                  <span>{getPeriodLabel()}</span>
-                </div>
-              </>
-            ) : (
-              <>
-                {/* Mode calcul verrouillé sur Cumulé : l'onglet Recouvrement
-                    ne supporte pas le mode périodique. Le sélecteur reste
-                    visible mais désactivé. */}
-                <div
-                  className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10 opacity-70"
-                  title="Le mode de calcul est toujours Cumulé pour le Recouvrement"
-                >
-                  <span className="text-xs text-[#335890]">Mode calcul :</span>
-                  <Select value="cumule" disabled>
-                    <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[90px] font-semibold text-[#00122E] cursor-not-allowed">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="cumule">Cumulé</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                  <span className="text-xs text-[#335890]">Granularité :</span>
-                  <Select
-                    value={recouvrementGranularity}
-                    onValueChange={(v: string) =>
-                      setRecouvrementGranularity(v as "mois" | "annee")
-                    }
-                  >
-                    <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[80px] font-semibold text-[#00122E]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="mois">Mois</SelectItem>
-                      <SelectItem value="annee">Année</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                  <span className="text-xs text-[#335890]">Année :</span>
-                  <Select
-                    value={recouvrementYear}
-                    onValueChange={setRecouvrementYear}
-                  >
-                    <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[60px] font-semibold text-[#00122E]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {data.availableYears.map((y) => (
-                        <SelectItem key={y} value={y}>
-                          {y}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {recouvrementGranularity === "mois" && (
-                  <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-                    <span className="text-xs text-[#335890]">Mois :</span>
-                    <Select
-                      value={recouvrementMonth}
-                      onValueChange={setRecouvrementMonth}
-                    >
-                      <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[80px] font-semibold text-[#00122E]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {MONTHS.map((month) => (
-                          <SelectItem key={month.value} value={month.value}>
-                            {month.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-                {/* Period indicator */}
-                <div className="flex items-center gap-2 bg-[#F5F9FF] rounded-lg px-4 h-10 text-xs text-[#335890]">
-                  <CalendarRange className="w-3.5 h-3.5 text-[#0077C3]" />
-                  <span>
-                    {(() => {
-                      const monthLabel = MONTHS.find(
-                        (m) => m.value === recouvrementMonth,
-                      )?.label;
-                      if (recouvrementGranularity === "annee") {
-                        return `Janvier - Décembre ${recouvrementYear}`;
-                      }
-                      if (recouvrementMode === "cumule") {
-                        return `Janvier - ${monthLabel} ${recouvrementYear}`;
-                      }
-                      return `${monthLabel} ${recouvrementYear}`;
-                    })()}
-                  </span>
-                </div>
-              </>
-            )}
-          </div>
-        ) : (
+        {/* Mode intégré : le filtre de période (année, curseur des mois) est
+            rendu par la page, commun à tous les onglets de reporting. */}
+        {hideNav ? null : (
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-2xl font-bold">{data.client.name}</h2>
@@ -2755,7 +3257,7 @@ export default function ClientReportingChart({
                       <SelectValue placeholder="Mois" />
                     </SelectTrigger>
                     <SelectContent>
-                      {MONTHS.map((month) => (
+                      {moisChoisissables.map((month) => (
                         <SelectItem key={month.value} value={month.value}>
                           {month.label}
                         </SelectItem>
@@ -2801,7 +3303,7 @@ export default function ClientReportingChart({
                     <SelectValue placeholder="Mois" />
                   </SelectTrigger>
                   <SelectContent>
-                    {MONTHS.map((month) => (
+                    {moisChoisissables.map((month) => (
                       <SelectItem key={month.value} value={month.value}>
                         {month.label}
                       </SelectItem>
@@ -2816,7 +3318,7 @@ export default function ClientReportingChart({
                     <SelectValue placeholder="Année" />
                   </SelectTrigger>
                   <SelectContent>
-                    {recouvrementYearOptions.map((y) => (
+                    {data.availableYears.map((y) => (
                       <SelectItem key={y} value={y}>
                         {y}
                       </SelectItem>

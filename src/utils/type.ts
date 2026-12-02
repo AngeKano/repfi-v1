@@ -1,5 +1,5 @@
 // src/utils/type.ts
-// Types pour REPFI - Compatible Legacy (v2) + v3.0
+// Types pour Click Insight - Compatible Legacy (v2) + v3.0
 
 // ============================================================
 // TYPES LEGACY (v2) - Pour FusionGrandLivres.tsx et compatibilité
@@ -220,6 +220,7 @@ export type FileType =
   | "PLAN_COMPTES"
   | "PLAN_TIERS"
   | "CODE_JOURNAL"
+  | "PLE"
   | "GRAND_LIVRE_COMPTES"
   | "GRAND_LIVRE_TIERS";
 
@@ -251,6 +252,7 @@ export const FILE_TYPE_LABELS: Record<FileType, string> = {
   PLAN_COMPTES: "Plan Comptable",
   PLAN_TIERS: "Plan des Tiers",
   CODE_JOURNAL: "Codes Journaux",
+  PLE: "Mapping",
   GRAND_LIVRE_COMPTES: "Grand Livre des Comptes (legacy)",
   GRAND_LIVRE_TIERS: "Grand Livre des Tiers (legacy)",
 };

@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import UploadFilesDialog from "@/components/files/upload-files-dialog";
 import { useRouter } from "next/navigation";
+import { formatDeuxDecimales } from "@/lib/nombres";
 
 // Helper function for download — l'API streame le fichier directement
 const handleDownload = (id: string, _fileName: string) => {
@@ -32,9 +33,10 @@ const handleDownload = (id: string, _fileName: string) => {
 
 interface FilesTabsProps {
   clientId: string;
+  canDeleteFiles: boolean;
 }
 
-const FilesTabs: React.FC<FilesTabsProps> = ({ clientId }) => {
+const FilesTabs: React.FC<FilesTabsProps> = ({ clientId, canDeleteFiles }) => {
   // States
   const [folders, setFolders] = useState<any[]>([]);
   const [files, setFiles] = useState<any[]>([]);
@@ -188,16 +190,18 @@ const FilesTabs: React.FC<FilesTabsProps> = ({ clientId }) => {
                       >
                         <Edit className="w-4 h-4" />
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={(e: React.MouseEvent) => {
-                          e.stopPropagation();
-                          handleDeleteFolder(folder.id);
-                        }}
-                      >
-                        <Trash className="w-4 h-4 text-red-500" />
-                      </Button>
+                      {canDeleteFiles && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={(e: React.MouseEvent) => {
+                            e.stopPropagation();
+                            handleDeleteFolder(folder.id);
+                          }}
+                        >
+                          <Trash className="w-4 h-4 text-red-500" />
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -222,7 +226,7 @@ const FilesTabs: React.FC<FilesTabsProps> = ({ clientId }) => {
                       <div className="flex-1">
                         <p className="font-medium">{file.fileName}</p>
                         <p className="text-sm text-gray-500">
-                          {(file.fileSize / 1024).toFixed(2)} KB •{" "}
+                          {formatDeuxDecimales(file.fileSize / 1024)} KB •{" "}
                           {new Date(file.uploadedAt).toLocaleDateString(
                             "fr-FR",
                           )}
@@ -248,14 +252,16 @@ const FilesTabs: React.FC<FilesTabsProps> = ({ clientId }) => {
                       >
                         <Download className="w-4 h-4" />
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="opacity-0 group-hover:opacity-100"
-                        onClick={() => handleDeleteFile(file.id)}
-                      >
-                        <Trash className="w-4 h-4 text-red-500" />
-                      </Button>
+                      {canDeleteFiles && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="opacity-0 group-hover:opacity-100"
+                          onClick={() => handleDeleteFile(file.id)}
+                        >
+                          <Trash className="w-4 h-4 text-red-500" />
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}

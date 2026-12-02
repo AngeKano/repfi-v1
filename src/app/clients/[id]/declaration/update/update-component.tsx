@@ -37,14 +37,18 @@ import {
   MAX_COMPTABLE_FILE_SIZE,
   validateComptableFormat,
 } from "@/lib/comptable-formats";
+import { formatDeuxDecimales } from "@/lib/nombres";
 import { FileType } from "../../../../../../prisma/generated/prisma/enums";
 
-// Format v3.0 : 4 fichiers obligatoires (Grand Livre unifié)
-const REQUIRED_FILE_TYPES = [
-  { type: "GRAND_LIVRE", label: "Grand Livre Comptable" },
-  { type: "PLAN_COMPTES", label: "Plan Comptable" },
-  { type: "PLAN_TIERS", label: "Plan des Tiers" },
-  { type: "CODE_JOURNAL", label: "Code Journal" },
+// Grand Livre obligatoire ; Plan comptable, Plan des tiers et Codes journaux
+// facultatifs. Un référentiel non joint est pris dans Click Insight : chaque
+// compte, code journal ou tiers du Grand Livre doit alors y exister, sinon
+// Airflow refuse l'import (rien n'est écrit). Un référentiel joint fait foi.
+const IMPORT_FILE_TYPES = [
+  { type: "GRAND_LIVRE", label: "Grand Livre Comptable", obligatoire: true },
+  { type: "PLAN_COMPTES", label: "Plan Comptable", obligatoire: false },
+  { type: "PLAN_TIERS", label: "Plan des Tiers", obligatoire: false },
+  { type: "CODE_JOURNAL", label: "Code Journal", obligatoire: false },
 ];
 
 function FileTypeSelect({
@@ -56,7 +60,7 @@ function FileTypeSelect({
   onChange: (v: string) => void;
   excludeTypes?: string[];
 }) {
-  const filteredTypes = REQUIRED_FILE_TYPES.filter(
+  const filteredTypes = IMPORT_FILE_TYPES.filter(
     (t) => !excludeTypes.includes(t.type),
   );
 
@@ -94,7 +98,7 @@ interface Period {
   status: string;
 }
 
-const MAX_FILES = 4;
+const MAX_FILES = 4; // un fichier par type au plus
 
 export default function DeclarationComptable({
   session,
@@ -471,14 +475,17 @@ export default function DeclarationComptable({
     );
   };
 
+  // Grand Livre obligatoire, un fichier par type au plus, chaque fichier
+  // typé et dans un format autorisé.
   const allFilesValid = () => {
-    if (filesCount !== MAX_FILES) return false;
+    if (filesCount < 1 || filesCount > MAX_FILES) return false;
 
     const types = files.map((f) => f.fileType);
-    const requiredTypes = REQUIRED_FILE_TYPES.map((t) => t.type);
+    const obligatoires = IMPORT_FILE_TYPES.filter((t) => t.obligatoire).map((t) => t.type);
 
     return (
-      requiredTypes.every((type) => types.includes(type)) &&
+      obligatoires.every((type) => types.includes(type)) &&
+      new Set(types).size === types.length &&
       files.every((f) => f.fileType && !f.error)
     );
   };
@@ -492,7 +499,7 @@ export default function DeclarationComptable({
 
     if (!allFilesValid()) {
       toast.error(
-        `Veuillez sélectionner les ${MAX_FILES} fichiers obligatoires avec des types valides`,
+        "Le Grand Livre est obligatoire, avec au plus un fichier par type, chacun dans un format valide",
       );
       return;
     }
@@ -540,7 +547,7 @@ export default function DeclarationComptable({
 
     if (!allFilesValid()) {
       toast.error(
-        `Veuillez sélectionner les ${MAX_FILES} fichiers obligatoires avec des types valides`,
+        "Le Grand Livre est obligatoire, avec au plus un fichier par type, chacun dans un format valide",
       );
       return;
     }
@@ -865,7 +872,7 @@ export default function DeclarationComptable({
           <p className="text-lg font-medium mb-2">
             {editMode
               ? "Glissez les nouveaux fichiers pour remplacer"
-              : "Glissez-déposez vos fichiers comptables ici"}
+              : "Glissez-déposez votre Grand Livre (et, si besoin, les référentiels)"}
           </p>
           <p className="text-sm text-gray-500 mb-4">
             Excel (.xlsx/.xls) ou Sage (.pnm/.pnc) — max{" "}
@@ -973,7 +980,7 @@ export default function DeclarationComptable({
         {filesCount > 0 && (
           <div className="space-y-3 mb-6">
             <Label>
-              Fichiers sélectionnés ({filesCount}/{MAX_FILES} requis)
+              Fichiers sélectionnés ({filesCount}/{MAX_FILES})
             </Label>
             {files.map((uploadFile) => (
               <div
@@ -984,7 +991,7 @@ export default function DeclarationComptable({
                 <div className="flex-1 min-w-0">
                   <p className="font-medium truncate">{uploadFile.file.name}</p>
                   <p className="text-sm text-gray-500">
-                    {(uploadFile.file.size / 1024).toFixed(2)} KB
+                    {formatDeuxDecimales(uploadFile.file.size / 1024)} KB
                   </p>
                   {uploadFile.error && (
                     <p className="text-sm text-red-500">{uploadFile.error}</p>
@@ -994,7 +1001,7 @@ export default function DeclarationComptable({
                   {uploadFile.fileType ? (
                     <Badge variant="default">
                       <FileCheck className="w-3 h-3 mr-1" />
-                      {REQUIRED_FILE_TYPES.find(
+                      {IMPORT_FILE_TYPES.find(
                         (t) => t.type === uploadFile.fileType,
                       )?.label || uploadFile.fileType}
                     </Badge>
@@ -1028,10 +1035,10 @@ export default function DeclarationComptable({
         {filesCount > 0 && (
           <div className="mb-6 p-4 bg-gray-50 rounded-lg">
             <p className="text-sm font-medium mb-2">
-              Types de fichiers requis:
+              Types de fichiers :
             </p>
             <div className="flex flex-wrap gap-2">
-              {REQUIRED_FILE_TYPES.map(({ type, label }) => {
+              {IMPORT_FILE_TYPES.map(({ type, label, obligatoire }) => {
                 const hasType = files.some((f) => f.fileType === type);
                 return (
                   <Badge key={type} variant={hasType ? "default" : "outline"}>
@@ -1041,6 +1048,9 @@ export default function DeclarationComptable({
                       <AlertCircle className="w-3 h-3 mr-1" />
                     )}
                     {label}
+                    <span className="ml-1 opacity-70">
+                      ({obligatoire ? "obligatoire" : "facultatif"})
+                    </span>
                   </Badge>
                 );
               })}

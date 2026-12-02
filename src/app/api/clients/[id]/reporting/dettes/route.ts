@@ -3,6 +3,17 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { createClient as createClickhouseClient } from "@clickhouse/client";
 import { prisma } from "@/lib/prisma";
+import { accesReporting } from "@/lib/reporting/acces";
+import { filtrerReponse, CHAMPS_DETTES } from "@/lib/reporting/champs-proteges";
+import { manualBatchIdsForYears } from "@/lib/clickhouse/manual-sync";
+import { bilanRefExpr } from "@/lib/clickhouse/schema";
+import { journauxTresorerie } from "@/lib/clickhouse/plan-comptable";
+import {
+  dettesFournisseursTTCSql,
+  decaissementsFournisseursTTCSql,
+  perimetreDettesFournisseursSql,
+} from "@/lib/reporting/creances";
+import { YM_SQL, JOUR_SQL, moisCouverts } from "@/lib/reporting/periode";
 
 const clickhouseClient = createClickhouseClient({
   url: process.env.CLICKHOUSE_HOST || "http://localhost:8123",
@@ -76,12 +87,14 @@ interface TopDette {
   montantDette: number;
   montantRembourse: number;
   solde: number;
-  pourcentage: number; // taux de remboursement de la ligne (remboursé / dette)
+  pourcentage: number; // part du solde (Top par type : total des types ; par fournisseur : toutes les dettes fournisseurs)
 }
 
 interface TopDetteFournisseur extends TopDette {
   numeroFournisseur: string;
 }
+// Pourcentage du Top 10 fournisseurs : part du solde dans le total des soldes
+// positifs de TOUS les fournisseurs (comme « Analyse des Créances - Top 10 »).
 
 // Génère les mois de Janvier (01) jusqu'au mois sélectionné, dans l'année
 // sélectionnée uniquement (YTD), comme l'onglet Recouvrement.
@@ -100,7 +113,15 @@ function getYearToDateMonths(
   return months;
 }
 
-type RubriqueTotals = { credit: number; debit: number };
+type RubriqueTotals = {
+  credit: number;
+  debit: number;
+  // Règlement fournisseurs (définitions de creances.ts) : DJ hors 408/409,
+  // solde des comptes hors journaux de trésorerie (dette née) et sur les
+  // journaux de trésorerie (décaissement).
+  detteFournisseurs: number;
+  decaissementFournisseurs: number;
+};
 
 // ----------------------------------------------------------------------------
 // Récupère, par (année, mois, rubrique bilan), la somme des crédits (dette née)
@@ -109,6 +130,8 @@ type RubriqueTotals = { credit: number; debit: number };
 async function recupererDettesParYearMonth(
   dbName: string,
   batchIds: string[],
+  refExpr: string,
+  journaux: string[],
 ): Promise<Map<string, Map<string, RubriqueTotals>>> {
   const result = new Map<string, Map<string, RubriqueTotals>>();
   if (batchIds.length === 0) return result;
@@ -116,18 +139,22 @@ async function recupererDettesParYearMonth(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 7, 4) as year,
-        substring(date_transaction, 4, 2) as month,
-        bilan_rubrique as rubrique,
+        -- Année et mois comptables : un à-nouveau daté du 31/12 précédent
+        -- compte en janvier (solde d'ouverture), pas en décembre N-1.
+        substring(${YM_SQL}, 1, 4) as year,
+        substring(${YM_SQL}, 5, 2) as month,
+        ${refExpr} as rubrique,
         sum(credit) as dette_nee,
-        sum(debit) as rembourse
+        sum(debit) as rembourse,
+        ${dettesFournisseursTTCSql(refExpr)} as dette_fournisseurs,
+        ${decaissementsFournisseursTTCSql(refExpr)} as decaissement_fournisseurs
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND bilan_rubrique IN ({rubriques:Array(String)})
+        AND ${refExpr} IN ({rubriques:Array(String)})
       GROUP BY year, month, rubrique
       ORDER BY year, month
     `,
-    query_params: { batchIds, rubriques: ALL_DEBT_RUBRIQUE_CODES },
+    query_params: { batchIds, rubriques: ALL_DEBT_RUBRIQUE_CODES, journauxTresorerie: journaux },
     format: "JSONEachRow",
   });
 
@@ -137,6 +164,8 @@ async function recupererDettesParYearMonth(
     rubrique: string;
     dette_nee: string;
     rembourse: string;
+    dette_fournisseurs: string;
+    decaissement_fournisseurs: string;
   }>;
 
   for (const row of rows) {
@@ -146,6 +175,8 @@ async function recupererDettesParYearMonth(
     byRubrique.set(row.rubrique, {
       credit: parseFloat(row.dette_nee) || 0,
       debit: parseFloat(row.rembourse) || 0,
+      detteFournisseurs: parseFloat(row.dette_fournisseurs) || 0,
+      decaissementFournisseurs: parseFloat(row.decaissement_fournisseurs) || 0,
     });
   }
 
@@ -162,6 +193,8 @@ async function recupererDettesParJour(
   batchIds: string[],
   year: number,
   month: number,
+  refExpr: string,
+  journaux: string[],
 ): Promise<Map<string, Map<string, RubriqueTotals>>> {
   const result = new Map<string, Map<string, RubriqueTotals>>();
   if (batchIds.length === 0) return result;
@@ -172,23 +205,24 @@ async function recupererDettesParJour(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 1, 2) as day,
-        bilan_rubrique as rubrique,
+        ${JOUR_SQL} as day,
+        ${refExpr} as rubrique,
         sum(credit) as dette_nee,
-        sum(debit) as rembourse
+        sum(debit) as rembourse,
+        ${dettesFournisseursTTCSql(refExpr)} as dette_fournisseurs,
+        ${decaissementsFournisseursTTCSql(refExpr)} as decaissement_fournisseurs
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND bilan_rubrique IN ({rubriques:Array(String)})
-        AND substring(date_transaction, 7, 4) = {year:String}
-        AND substring(date_transaction, 4, 2) = {month:String}
+        AND ${refExpr} IN ({rubriques:Array(String)})
+        AND ${YM_SQL} = {ym:String}
       GROUP BY day, rubrique
       ORDER BY day
     `,
     query_params: {
       batchIds,
       rubriques: ALL_DEBT_RUBRIQUE_CODES,
-      year: yyyy,
-      month: mm,
+      journauxTresorerie: journaux,
+      ym: `${yyyy}${mm}`,
     },
     format: "JSONEachRow",
   });
@@ -198,6 +232,8 @@ async function recupererDettesParJour(
     rubrique: string;
     dette_nee: string;
     rembourse: string;
+    dette_fournisseurs: string;
+    decaissement_fournisseurs: string;
   }>;
 
   for (const row of rows) {
@@ -206,6 +242,8 @@ async function recupererDettesParJour(
     result.get(day)!.set(row.rubrique, {
       credit: parseFloat(row.dette_nee) || 0,
       debit: parseFloat(row.rembourse) || 0,
+      detteFournisseurs: parseFloat(row.dette_fournisseurs) || 0,
+      decaissementFournisseurs: parseFloat(row.decaissement_fournisseurs) || 0,
     });
   }
 
@@ -220,22 +258,24 @@ async function recupererTopParType(
   batchIds: string[],
   startYM: string,
   endYM: string,
+  refExpr: string,
 ): Promise<TopDette[]> {
   if (batchIds.length === 0) return [];
 
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        bilan_rubrique as rubrique,
+        ${refExpr} as rubrique,
         sum(credit) as montant_dette,
         sum(debit) as montant_rembourse
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
-        AND bilan_rubrique IN ({rubriques:Array(String)})
-        AND concat(substring(date_transaction, 7, 4), substring(date_transaction, 4, 2)) >= {startYM:String}
-        AND concat(substring(date_transaction, 7, 4), substring(date_transaction, 4, 2)) <= {endYM:String}
+        AND ${refExpr} IN ({rubriques:Array(String)})
+        AND ${YM_SQL} >= {startYM:String}
+        AND ${YM_SQL} <= {endYM:String}
       GROUP BY rubrique
-      ORDER BY montant_dette DESC
+      HAVING (montant_dette - montant_rembourse) > 0
+      ORDER BY (montant_dette - montant_rembourse) DESC
       LIMIT 10
     `,
     query_params: {
@@ -253,7 +293,7 @@ async function recupererTopParType(
     montant_rembourse: string;
   }>;
 
-  return rows.map((row) => {
+  const mapped = rows.map((row) => {
     const montantDette = parseFloat(row.montant_dette) || 0;
     const montantRembourse = parseFloat(row.montant_rembourse) || 0;
     return {
@@ -261,19 +301,32 @@ async function recupererTopParType(
       montantDette,
       montantRembourse,
       solde: montantDette - montantRembourse,
-      pourcentage: montantDette !== 0 ? (montantRembourse / montantDette) * 100 : 0,
+      pourcentage: 0,
     };
   });
+  // % = part du solde dans le total des soldes du Top 10 (total = 100 %),
+  // même logique que « Analyse des Créances - Top 10 ».
+  const totalSolde = mapped.reduce((s, r) => s + r.solde, 0);
+  return mapped.map((r) => ({
+    ...r,
+    pourcentage: totalSolde !== 0 ? (r.solde / totalSolde) * 100 : 0,
+  }));
 }
 
 // ----------------------------------------------------------------------------
-// Top 10 des dettes fournisseurs (DJ) PAR FOURNISSEUR (n_tiers), sur la période.
+// Top 10 des dettes fournisseurs PAR FOURNISSEUR, sur la période, avec les
+// définitions des KPI : DJ hors 408/409 ; dette = solde hors journaux de
+// trésorerie, remboursé = décaissement sur les journaux de trésorerie.
+// Une dette sans tiers est regroupée sous son compte ; le nom est résolu par
+// agrégat (un fournisseur reste une seule ligne même si son intitulé varie).
 // ----------------------------------------------------------------------------
 async function recupererTopParFournisseur(
   dbName: string,
   batchIds: string[],
   startYM: string,
   endYM: string,
+  refExpr: string,
+  journaux: string[],
 ): Promise<TopDetteFournisseur[]> {
   if (batchIds.length === 0) return [];
 
@@ -281,35 +334,36 @@ async function recupererTopParFournisseur(
     query: `
       WITH dettes_fournisseurs AS (
         SELECT
-          n_tiers AS numero_fournisseur,
-          intitule_tiers AS nom_fournisseur,
-          sum(credit) AS montant_dette,
-          sum(debit) AS montant_rembourse
+          if(n_tiers != '', n_tiers, compte) AS numero_fournisseur,
+          multiIf(
+            anyIf(intitule_tiers, intitule_tiers != '') != '', anyIf(intitule_tiers, intitule_tiers != ''),
+            anyIf(intitule_compte, intitule_compte != '') != '', anyIf(intitule_compte, intitule_compte != ''),
+            any(compte)
+          ) AS nom_fournisseur,
+          ${dettesFournisseursTTCSql(refExpr)} AS montant_dette,
+          ${decaissementsFournisseursTTCSql(refExpr)} AS montant_rembourse,
+          montant_dette - montant_rembourse AS solde
         FROM ${dbName}.grand_livre
         WHERE batch_id IN ({batchIds:Array(String)})
-          AND bilan_rubrique = {rubriqueDJ:String}
-          AND n_tiers != ''
-          AND intitule_tiers != ''
-          AND concat(substring(date_transaction, 7, 4), substring(date_transaction, 4, 2)) >= {startYM:String}
-          AND concat(substring(date_transaction, 7, 4), substring(date_transaction, 4, 2)) <= {endYM:String}
-        GROUP BY n_tiers, intitule_tiers
-        HAVING montant_dette > 0
+          AND ${perimetreDettesFournisseursSql(refExpr)}
+          AND ${YM_SQL} >= {startYM:String}
+          AND ${YM_SQL} <= {endYM:String}
+        GROUP BY numero_fournisseur
+        HAVING solde > 0
       )
       SELECT
         numero_fournisseur,
         nom_fournisseur,
         montant_dette,
-        montant_rembourse
+        montant_rembourse,
+        solde,
+        -- Total des soldes positifs de TOUS les fournisseurs (avant le LIMIT).
+        sum(solde) OVER () AS total_global
       FROM dettes_fournisseurs
-      ORDER BY montant_dette DESC
+      ORDER BY solde DESC
       LIMIT 10
     `,
-    query_params: {
-      batchIds,
-      rubriqueDJ: DEBT_RUBRIQUES.fournisseurs,
-      startYM,
-      endYM,
-    },
+    query_params: { batchIds, startYM, endYM, journauxTresorerie: journaux },
     format: "JSONEachRow",
   });
 
@@ -318,18 +372,20 @@ async function recupererTopParFournisseur(
     nom_fournisseur: string;
     montant_dette: string;
     montant_rembourse: string;
+    solde: string;
+    total_global: string;
   }>;
+  const totalGlobal = parseFloat(rows[0]?.total_global) || 0;
 
   return rows.map((row) => {
-    const montantDette = parseFloat(row.montant_dette) || 0;
-    const montantRembourse = parseFloat(row.montant_rembourse) || 0;
+    const solde = parseFloat(row.solde) || 0;
     return {
       numeroFournisseur: row.numero_fournisseur,
       label: row.nom_fournisseur,
-      montantDette,
-      montantRembourse,
-      solde: montantDette - montantRembourse,
-      pourcentage: montantDette !== 0 ? (montantRembourse / montantDette) * 100 : 0,
+      montantDette: parseFloat(row.montant_dette) || 0,
+      montantRembourse: parseFloat(row.montant_rembourse) || 0,
+      solde,
+      pourcentage: totalGlobal > 0 ? (solde / totalGlobal) * 100 : 0,
     };
   });
 }
@@ -344,22 +400,26 @@ function netForRubrique(
   return t ? t.credit - t.debit : 0;
 }
 
-function flowsForAllDebts(byRubrique: Map<string, RubriqueTotals> | undefined): {
+/**
+ * Flux du RÈGLEMENT FOURNISSEURS : rubrique DJ hors comptes 408* et 409*.
+ *
+ * L'onglet suit le cycle d'achat fournisseur — ni les dettes sociales, ni
+ * fiscales, ni HAO (elles ont leur propre onglet « Dettes court terme »). Les
+ * 408* (factures non parvenues) sont des charges estimées et les 409*
+ * (fournisseurs débiteurs) des avances : ni l'un ni l'autre n'est une
+ * dette à décaisser.
+ *   - dette née    : solde (crédit − débit) hors journaux de trésorerie ;
+ *   - décaissement : solde (débit − crédit) sur les journaux de trésorerie.
+ */
+function flowsFournisseurs(byRubrique: Map<string, RubriqueTotals> | undefined): {
   detteNee: number;
   rembourse: number;
 } {
-  let detteNee = 0;
-  let rembourse = 0;
-  if (byRubrique) {
-    for (const code of ALL_DEBT_RUBRIQUE_CODES) {
-      const t = byRubrique.get(code);
-      if (t) {
-        detteNee += t.credit;
-        rembourse += t.debit;
-      }
-    }
-  }
-  return { detteNee, rembourse };
+  const t = byRubrique?.get(DEBT_RUBRIQUES.fournisseurs);
+  return {
+    detteNee: t?.detteFournisseurs ?? 0,
+    rembourse: t?.decaissementFournisseurs ?? 0,
+  };
 }
 
 export async function GET(
@@ -382,17 +442,17 @@ export async function GET(
     const mode = searchParams.get("mode") === "periodique" ? "periodique" : "cumule";
     // Granularité : 'day' force le découpage journalier (valable si un seul mois).
     const granularityParam = searchParams.get("granularity");
+    // dailyBaseline : en granularité jour, démarre le cumul au cumul Jan→M-1
+    // (mode cumulé/ytd-day) au lieu de 0 (mode périodique sur un seul mois).
+    const dailyBaseline = searchParams.get("dailyBaseline") === "true";
 
-    let endYear: number;
-    let endMonth: number;
+    // Période demandée ; ramenée plus bas sur une période importée.
+    let endYear = 0;
+    let endMonth = 12;
     if (endPeriod) {
       const [y, m] = endPeriod.split("-");
-      endYear = parseInt(y);
-      endMonth = parseInt(m);
-    } else {
-      const now = new Date();
-      endYear = now.getFullYear();
-      endMonth = now.getMonth() + 1;
+      endYear = parseInt(y) || 0;
+      endMonth = parseInt(m) || 12;
     }
 
     let startYear: number | undefined;
@@ -405,7 +465,7 @@ export async function GET(
 
     const client = await prisma.client.findUnique({
       where: { id },
-      select: { id: true, name: true, companyId: true },
+      select: { id: true, name: true, companyId: true, excludeManualEntries: true },
     });
     if (!client) {
       return NextResponse.json({ error: "Client non trouvé" }, { status: 404 });
@@ -413,16 +473,56 @@ export async function GET(
     if (client.companyId !== session.user.companyId) {
       return NextResponse.json({ error: "Accès non autorisé" }, { status: 403 });
     }
+    const acces = await accesReporting(id, session.user);
+    if (acces instanceof NextResponse) return acces;
 
     const dbName = getClickhouseDbName(id);
+    // Schéma fusionné (une seule colonne `rubrique`) ou schéma d'origine.
+    // Rubrique bilan (schéma fusionné ou d'origine) et journaux de trésorerie.
+    const [refExpr, journaux] = await Promise.all([
+      bilanRefExpr(clickhouseClient, dbName),
+      journauxTresorerie(clickhouseClient, dbName),
+    ]);
 
     const allPeriods = await prisma.comptablePeriod.findMany({
       where: { clientId: id },
-      select: { batchId: true },
+      select: { batchId: true, year: true, periodStart: true, periodEnd: true },
     });
-    const allBatchIds = allPeriods
-      .map((p) => p.batchId)
-      .filter((b): b is string => !!b);
+
+    // Années et mois d'un reporting importé (mêmes règles que la Synthèse) :
+    // une année sans import devient la plus récente, un mois hors reporting
+    // le dernier mois couvert ; la fenêtre ne dépasse jamais l'import.
+    const availableYears = [
+      ...new Set(allPeriods.map((p) => p.periodStart.getUTCFullYear())),
+    ].sort((a, b) => b - a);
+    if (availableYears.length > 0 && !availableYears.includes(endYear)) {
+      endYear = availableYears[0];
+    }
+    if (!endYear) endYear = new Date().getFullYear();
+    const moisDisponibles = moisCouverts(
+      allPeriods.filter((p) => p.periodStart.getUTCFullYear() === endYear),
+    );
+    const premierMois = moisDisponibles.length > 0 ? parseInt(moisDisponibles[0]) : 1;
+    const dernierMois =
+      moisDisponibles.length > 0 ? parseInt(moisDisponibles[moisDisponibles.length - 1]) : 12;
+    const moisDemandeFin = endMonth;
+    if (
+      moisDisponibles.length > 0 &&
+      !moisDisponibles.includes(String(endMonth).padStart(2, "0"))
+    ) {
+      endMonth = dernierMois;
+    }
+    // Début de fenêtre dans la même année ; un seul mois demandé (vue
+    // journalière) reste un seul mois après correction.
+    if (startYear !== undefined) startYear = endYear;
+    if (granularityParam === "day" && startMonth === moisDemandeFin) startMonth = endMonth;
+    // + batchs des lignes saisies manuellement (intégrées au reporting), sauf si
+    // le client a activé l'exclusion des saisies.
+    const manualYears = [...new Set([...allPeriods.map((p) => p.year), endYear])];
+    const allBatchIds = [
+      ...allPeriods.map((p) => p.batchId).filter((b): b is string => !!b),
+      ...(client.excludeManualEntries ? [] : manualBatchIdsForYears(id, manualYears)),
+    ];
 
     // Un seul mois sélectionné = start == end (ou start absent et endMonth seul).
     const singleMonth =
@@ -433,7 +533,7 @@ export async function GET(
       startYear === endYear &&
       startMonth === endMonth;
 
-    const monthlyData = await recupererDettesParYearMonth(dbName, allBatchIds);
+    const monthlyData = await recupererDettesParYearMonth(dbName, allBatchIds, refExpr, journaux);
 
     const chartData: DetteDataPoint[] = [];
     let cumulDetteNee = 0;
@@ -441,11 +541,15 @@ export async function GET(
 
     if (useDaily) {
       // Baseline cumulée = janvier → mois précédent (inclus dans le cumul).
-      for (let m = 1; m < endMonth; m++) {
-        const key = `${endYear}-${m.toString().padStart(2, "0")}`;
-        const { detteNee, rembourse } = flowsForAllDebts(monthlyData.get(key));
-        cumulDetteNee += detteNee;
-        cumulRembourse += rembourse;
+      // Appliquée uniquement en mode cumulé (dailyBaseline=true). En mode
+      // périodique sur un seul mois, la baseline reste 0.
+      if (dailyBaseline) {
+        for (let m = 1; m < endMonth; m++) {
+          const key = `${endYear}-${m.toString().padStart(2, "0")}`;
+          const { detteNee, rembourse } = flowsFournisseurs(monthlyData.get(key));
+          cumulDetteNee += detteNee;
+          cumulRembourse += rembourse;
+        }
       }
 
       const dailyData = await recupererDettesParJour(
@@ -453,14 +557,15 @@ export async function GET(
         allBatchIds,
         endYear,
         endMonth,
+        refExpr,
+        journaux,
       );
       const daysInMonth = new Date(endYear, endMonth, 0).getDate();
 
       for (let d = 1; d <= daysInMonth; d++) {
         const dayKey = d.toString().padStart(2, "0");
         const byRubrique = dailyData.get(dayKey);
-        const { detteNee, rembourse } = flowsForAllDebts(byRubrique);
-        const dj = byRubrique?.get(DEBT_RUBRIQUES.fournisseurs);
+        const { detteNee, rembourse } = flowsFournisseurs(byRubrique);
 
         cumulDetteNee += detteNee;
         cumulRembourse += rembourse;
@@ -469,8 +574,10 @@ export async function GET(
           label: `${dayKey} ${MONTH_NAMES[endMonth - 1]}`,
           period: `${endYear}${endMonth.toString().padStart(2, "0")}${dayKey}`,
           yearMonth: `${endYear}-${endMonth.toString().padStart(2, "0")}-${dayKey}`,
-          detteFournisseurNee: dj?.credit || 0,
-          detteFournisseurRemboursee: dj?.debit || 0,
+          // Mêmes définitions que les KPI « Dettes Fournisseurs TTC » et
+          // « Décaissement Fournisseurs TTC » (DJ hors 408/409, par journal).
+          detteFournisseurNee: detteNee,
+          detteFournisseurRemboursee: rembourse,
           detteNeeTotal: detteNee,
           rembourseTotal: rembourse,
           tauxRemboursement: detteNee !== 0 ? (rembourse / detteNee) * 100 : 0,
@@ -485,8 +592,7 @@ export async function GET(
       for (const monthInfo of ytdMonths) {
         const key = `${monthInfo.year}-${monthInfo.month.toString().padStart(2, "0")}`;
         const byRubrique = monthlyData.get(key);
-        const { detteNee, rembourse } = flowsForAllDebts(byRubrique);
-        const dj = byRubrique?.get(DEBT_RUBRIQUES.fournisseurs);
+        const { detteNee, rembourse } = flowsFournisseurs(byRubrique);
 
         cumulDetteNee += detteNee;
         cumulRembourse += rembourse;
@@ -495,8 +601,10 @@ export async function GET(
           label: monthInfo.label,
           period: `${monthInfo.year}${monthInfo.month.toString().padStart(2, "0")}`,
           yearMonth: key,
-          detteFournisseurNee: dj?.credit || 0,
-          detteFournisseurRemboursee: dj?.debit || 0,
+          // Mêmes définitions que les KPI « Dettes Fournisseurs TTC » et
+          // « Décaissement Fournisseurs TTC » (DJ hors 408/409, par journal).
+          detteFournisseurNee: detteNee,
+          detteFournisseurRemboursee: rembourse,
           detteNeeTotal: detteNee,
           rembourseTotal: rembourse,
           tauxRemboursement: detteNee !== 0 ? (rembourse / detteNee) * 100 : 0,
@@ -507,6 +615,15 @@ export async function GET(
         });
       }
     }
+
+    // Courbes mensuelles : seuls les mois couverts par le reporting (les cumuls
+    // partent toujours de janvier).
+    const chartAffiche = useDaily
+      ? chartData
+      : chartData.filter((d) => {
+          const m = parseInt(d.yearMonth.slice(5, 7));
+          return m >= premierMois && m <= endMonth;
+        });
 
     // KPIs : solde de clôture (cumul crédit - débit) par rubrique, sur Jan→endMonth.
     let netDJ = 0;
@@ -525,6 +642,9 @@ export async function GET(
     }
 
     const kpis = {
+      // Règlement fournisseurs : solde DJ hors 408/409, hors / sur journaux de trésorerie.
+      dettesFournisseursTTC: cumulDetteNee,
+      decaissementFournisseursTTC: cumulRembourse,
       dettesFournisseurs: netDJ,
       dettesPersonnel: netDK1,
       dettesSociales: netDK2,
@@ -543,15 +663,17 @@ export async function GET(
     const endYM = `${endYear}${endMonth.toString().padStart(2, "0")}`;
 
     const [topByType, topByFournisseur] = await Promise.all([
-      recupererTopParType(dbName, allBatchIds, startYM, endYM),
-      recupererTopParFournisseur(dbName, allBatchIds, startYM, endYM),
+      recupererTopParType(dbName, allBatchIds, startYM, endYM, refExpr),
+      recupererTopParFournisseur(dbName, allBatchIds, startYM, endYM, refExpr, journaux),
     ]);
 
-    return NextResponse.json({
+    const reponse = {
       client: { id: client.id, name: client.name },
       endPeriod: `${endYear}-${endMonth.toString().padStart(2, "0")}`,
       endYear,
       endMonth,
+      availableYears: availableYears.map(String),
+      moisDisponibles,
       mode,
       granularity: useDaily ? "day" : "month",
       singleMonth,
@@ -562,10 +684,11 @@ export async function GET(
         tauxRemboursement: kpis.tauxRemboursement,
         soldeDettes: cumulDetteNee - cumulRembourse,
       },
-      chartData,
+      chartData: chartAffiche,
       topByType,
       topByFournisseur,
-    });
+    };
+    return NextResponse.json(filtrerReponse(reponse, CHAMPS_DETTES, acces.masques));
   } catch (error) {
     console.error("Dettes API error:", error);
     return NextResponse.json(

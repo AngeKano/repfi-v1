@@ -1,26 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import {
-  ReportingParamsDialog,
-  paramsToQuery,
-  getStoredReportingParams,
-  saveReportingParams,
-} from "@/app/clients/reporting-params-dialog";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Edit,
   Trash2,
+  EyeOff,
   Users,
-  UserPlus,
   Plus,
   RefreshCw,
   ChevronLeft,
+  ChevronDown,
 } from "lucide-react";
 import {
   PiChartScatterDuotone,
@@ -28,17 +24,38 @@ import {
   PiChartDonutDuotone,
   PiHandCoinsDuotone,
   PiScalesDuotone,
+  PiMoneyWavyDuotone,
+  PiWalletDuotone,
+  PiPercentDuotone,
+  PiBankDuotone,
   PiBookOpenDuotone,
+  PiFileTextDuotone,
   PiUsersThreeDuotone,
-  PiChartBarHorizontalDuotone,
+  PiUploadSimpleDuotone,
   PiFilesDuotone,
+  PiPresentationChartDuotone,
+  PiNotePencilDuotone,
 } from "react-icons/pi";
 import Link from "next/link";
 import FilesTabs from "./files-tabs";
+import SaisieTab from "./saisie";
 import DeclarationTabs from "./declaration/declaration-tabs";
 import ClientReportingChart from "@/components/reporting/client-reporting-chart";
 import ClientDettesTab from "@/components/reporting/client-dettes-tab";
+import ClientDettesCourtTermeTab from "@/components/reporting/client-dettes-court-terme-tab";
+import ClientTresorerieTab from "@/components/reporting/client-tresorerie-tab";
+import ClientRatiosTab from "@/components/reporting/client-ratios-tab";
+import ClientDettesFinancieresTab from "@/components/reporting/client-dettes-financieres-tab";
 import ClientBilanTab from "@/components/reporting/client-bilan-tab";
+import ClientEtatsFinanciersTab from "@/components/reporting/client-etats-financiers-tab";
+import FiltrePeriode, {
+  periodeSurAnnee,
+  type AnneeReporting,
+  type Periode,
+} from "@/components/reporting/filtre-periode";
+import { VisibiliteProvider } from "@/components/reporting/visibilite";
+import { ongletVisible } from "@/lib/reporting/elements";
+import { MembresTab } from "./membres";
 import { UploadFileDialog } from "./upload-file-dialog";
 import { ClientDetailsDialog } from "@/app/clients/client-details-dialog";
 import { DeleteClientDialog } from "@/app/clients/delete-client-dialog";
@@ -47,13 +64,21 @@ import {
   getRoleBadgeVariant,
 } from "@/lib/permissions/role-utils";
 import { DashboardLayout } from "@/components/dashboard-layout";
+import { DEVISE, UNITE_ABREGEE } from "@/lib/devise";
+
 
 interface ClientDetailsClientProps {
   session: any;
   initialClient: any;
   canEdit: boolean;
   canDelete: boolean;
-  canAssignMembers: boolean;
+  canViewFiles: boolean;
+  canDeleteFiles: boolean;
+  canViewMembers: boolean;
+  canViewReporting: boolean;
+  canExportReporting: boolean;
+  /** Éléments du reporting masqués à ce membre sur ce dossier. */
+  masquesReporting: string[];
   hasReporting: boolean;
 }
 
@@ -61,17 +86,40 @@ const CLIENT_TABS = [
   { id: "overview", label: "Synthèse Financière", icon: PiChartScatterDuotone },
   { id: "chiffres", label: "Chiffres d'affaires", icon: PiCoinsDuotone },
   { id: "resultats", label: "Résultats", icon: PiChartDonutDuotone },
-  { id: "recouvrement", label: "Recouvrement", icon: PiHandCoinsDuotone },
-  { id: "dettes", label: "Dettes", icon: PiScalesDuotone },
-  { id: "bilan", label: "Bilan", icon: PiBookOpenDuotone },
+  { id: "recouvrement", label: "Recouvrement Clients", icon: PiHandCoinsDuotone },
+  { id: "dettes", label: "Règlement Fournisseurs", icon: PiScalesDuotone },
+  { id: "dettes-ct", label: "Dettes court terme", icon: PiMoneyWavyDuotone },
+  { id: "tresorerie", label: "Trésorerie", icon: PiWalletDuotone },
+  { id: "dettes-fi", label: "Dettes Financières", icon: PiBankDuotone },
+  { id: "ratios", label: "Ratios bilantiels", icon: PiPercentDuotone },
+  { id: "etats", label: "États Financiers", icon: PiFileTextDuotone },
+  { id: "bilan", label: "Bilan d'activité", icon: PiBookOpenDuotone },
   { id: "members", label: "Membres", icon: PiUsersThreeDuotone },
   {
     id: "declaration",
-    label: "Reporting Financier",
-    icon: PiChartBarHorizontalDuotone,
+    label: "Import",
+    icon: PiUploadSimpleDuotone,
   },
+  { id: "saisie", label: "Comptabilité", icon: PiNotePencilDuotone },
   { id: "files", label: "Autres Fichiers", icon: PiFilesDuotone },
 ];
+
+// Onglets regroupés dans l'accordéon « Reporting financier » de la
+// navigation ; les suivants (Membres, Import, Comptabilité, Autres fichiers)
+// viennent après un séparateur.
+const GROUPE_REPORTING = new Set([
+  "overview",
+  "chiffres",
+  "resultats",
+  "recouvrement",
+  "dettes",
+  "dettes-ct",
+  "tresorerie",
+  "dettes-fi",
+  "ratios",
+  "etats",
+  "bilan",
+]);
 
 // Onglets de reporting financier qui dépendent de la présence d'au moins
 // un reporting. Ils sont grisés tant qu'aucun reporting n'existe.
@@ -80,6 +128,26 @@ const REPORTING_TAB_IDS = new Set([
   "resultats",
   "recouvrement",
   "dettes",
+  "dettes-ct",
+  "tresorerie",
+  "dettes-fi",
+  "ratios",
+  "etats",
+  "bilan",
+  "saisie",
+]);
+
+// Onglets de SOLDES (encours lus depuis l'ouverture de l'exercice) : la
+// période part toujours du premier mois couvert, seule la fin se règle.
+// Les autres onglets (Synthèse, Chiffres d'affaires, Résultats, États
+// financiers) portent des flux : début et fin se règlent.
+const ONGLETS_SOLDES = new Set([
+  "recouvrement",
+  "dettes",
+  "dettes-ct",
+  "tresorerie",
+  "dettes-fi",
+  "ratios",
   "bilan",
 ]);
 
@@ -91,103 +159,195 @@ export default function ClientDetailsClient({
   initialClient,
   canEdit,
   canDelete,
-  canAssignMembers,
+  canViewFiles,
+  canDeleteFiles,
+  canViewMembers,
+  canViewReporting,
+  canExportReporting,
+  masquesReporting,
   hasReporting,
 }: ClientDetailsClientProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [client, setClient] = useState(initialClient);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [activeTab, setActiveTab] = useState("overview");
+  // Onglets proposés à ce membre : matrice des droits (reporting, membres), puis
+  // éléments masqués (un onglet sans aucun élément visible disparaît).
+  const ongletsPermis = useMemo(() => {
+    const masques = new Set(masquesReporting);
+    return CLIENT_TABS.filter((t) => {
+      if (GROUPE_REPORTING.has(t.id)) return canViewReporting && ongletVisible(t.id, masques);
+      if (t.id === "members") return canViewMembers;
+      return canViewFiles; // Import, Comptabilité, Autres fichiers
+    });
+  }, [masquesReporting, canViewReporting, canViewMembers, canViewFiles]);
+  // Premier onglet utilisable : celui qui s'ouvre, et le repli d'un onglet interdit.
+  const ongletParDefaut = (
+    ongletsPermis.find(
+      (t) =>
+        !DISABLED_TAB_IDS.has(t.id) && (hasReporting || !REPORTING_TAB_IDS.has(t.id)),
+    ) ?? CLIENT_TABS[0]
+  ).id;
+  const [activeTab, setActiveTab] = useState(ongletParDefaut);
+  // Accordéon « Reporting financier » de la navigation : ouvert par défaut.
+  const [reportingOuvert, setReportingOuvert] = useState(true);
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-
-  const initialPeriodType = (() => {
-    const qp = searchParams.get("periodType");
-    if (qp === "year" || qp === "month" || qp === "ytd") return qp;
-    return undefined;
-  })();
-
-  // ===== Filtres reporting partagés entre Synthèse / Chiffres / Résultats /
-  // Dettes. Recouvrement conserve ses propres filtres en interne car son
-  // comportement diffère (toujours cumulé sur le graphe principal). =====
-  const [year, setYear] = useState<string>(
-    new Date().getFullYear().toString(),
+  // Exclusion des écritures saisies de TOUS les calculs du reporting (avant/après).
+  const [excludeManual, setExcludeManual] = useState<boolean>(
+    !!initialClient?.excludeManualEntries,
   );
-  // "ytd-day" : Cumulé + Granularité Mois (vue journalière intra-mois,
-  // avec baseline = cumul Jan → selectedMonth-1).
-  const [periodType, setPeriodType] = useState<
-    "year" | "month" | "ytd" | "ytd-day"
-  >(initialPeriodType || "year");
-  const [selectedMonth, setSelectedMonth] = useState<string>("12");
-  const [cumulGranularity, setCumulGranularity] = useState<"mois" | "annee">(
-    "mois",
-  );
+  const [togglingManual, setTogglingManual] = useState(false);
+  // Incrémenté pour forcer le rechargement des données de l'onglet courant
+  // (remontage du contenu) sans quitter l'onglet ni perdre les filtres.
+  const [versionDonnees, setVersionDonnees] = useState(0);
 
-  // Les paramètres de reporting ne sont demandés qu'une seule fois par client.
-  // Si l'URL contient déjà un filtre, ou si on a mémorisé un choix précédent,
-  // on ne redemande pas. Sinon (et seulement si un reporting existe),
-  // on ouvre la dialog au premier chargement.
-  const [showParamsDialog, setShowParamsDialog] = useState(false);
-
-  // Au montage : si pas de filtre dans l'URL mais des paramètres mémorisés,
-  // on les ré-applique silencieusement à l'URL. Sinon, on ouvre la dialog.
-  useEffect(() => {
-    if (initialPeriodType) return;
-    if (!hasReporting) return;
-    const stored = getStoredReportingParams(client.id);
-    if (stored) {
-      router.replace(`/clients/${client.id}?${stored}`);
-      return;
+  const toggleExcludeManual = async (next: boolean) => {
+    setTogglingManual(true);
+    setExcludeManual(next);
+    try {
+      const res = await fetch(`/api/clients/${client.id}/reporting-settings`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ excludeManualEntries: next }),
+      });
+      if (!res.ok) {
+        setExcludeManual(!next);
+        setError("Impossible de mettre à jour l'inclusion des saisies.");
+        return;
+      }
+      // Recharger les données pour refléter l'avant/après, en restant sur
+      // l'onglet en cours (un rechargement complet ramenait à la Synthèse).
+      setVersionDonnees((v) => v + 1);
+      router.refresh();
+    } catch {
+      setExcludeManual(!next);
+      setError("Erreur réseau.");
+    } finally {
+      setTogglingManual(false);
     }
-    setShowParamsDialog(true);
-    // On ne dépend pas de router/searchParams pour éviter de boucler
-    // après le router.replace qui modifiera initialPeriodType au refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client.id, hasReporting, initialPeriodType]);
+  };
+
+  // ===== Filtre de période partagé par tous les onglets de reporting :
+  // l'année, puis les mois de début et de fin (curseur sur les mois couverts).
+  // Plus de mode « périodique » ou « cumulé » : un seul mois = ce mois, jour
+  // par jour ; plusieurs mois = leur somme. =====
+  const [annees, setAnnees] = useState<AnneeReporting[] | null>(null);
+  const [periode, setPeriode] = useState<Periode | null>(null);
+
+  // Exercices et mois importés ; relus au rafraîchissement (nouvel import).
+  useEffect(() => {
+    if (!hasReporting || !canViewReporting) return;
+    let annule = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/clients/${client.id}/reporting/periodes`);
+        if (!res.ok) throw new Error("Périodes indisponibles");
+        const json = (await res.json()) as { annees: AnneeReporting[] };
+        if (annule) return;
+        setAnnees(json.annees);
+        // Par défaut : l'exercice le plus récent, tous ses mois. Une période
+        // déjà choisie est gardée si elle existe encore.
+        setPeriode((p) => {
+          const a = p && json.annees.find((x) => String(x.annee) === p.annee);
+          if (a) return periodeSurAnnee(a, p);
+          return json.annees[0] ? periodeSurAnnee(json.annees[0]) : null;
+        });
+      } catch (e) {
+        console.error(e);
+        if (!annule) setAnnees([]);
+      }
+    })();
+    return () => {
+      annule = true;
+    };
+  }, [client.id, hasReporting, canViewReporting, versionDonnees]);
+
+  const finSeule = ONGLETS_SOLDES.has(activeTab);
+  const anneeCourante = annees?.find((a) => String(a.annee) === periode?.annee);
+  const premierMois = anneeCourante?.mois[0] ?? "01";
+  // Valeurs transmises aux onglets (mêmes noms qu'avant) : année, mois de fin
+  // (`selectedMonth`) et de début (`startMonth`). `periodType` garde les
+  // conventions des API : « month » = un seul mois (jour par jour), « ytd » =
+  // du mois de début au mois de fin.
+  const year = periode?.annee ?? String(new Date().getFullYear());
+  const selectedMonth = periode?.fin ?? "12";
+  const debutChoisi = finSeule ? premierMois : (periode?.debut ?? premierMois);
+  const periodType: "month" | "ytd" =
+    !finSeule && debutChoisi === selectedMonth ? "month" : "ytd";
+  // Début transmis aux API de flux : « 01 » quand la période part du premier
+  // mois importé, pour garder les écritures saisies avant l'import (comme
+  // auparavant) ; sinon le mois choisi.
+  const startMonth = debutChoisi === premierMois ? "01" : debutChoisi;
+  const cumulGranularity = "mois" as const;
+
+  // Les API se calent sur un exercice ou un mois réellement importés : le
+  // filtre suit (l'année garde ses mois si elle les couvre).
+  const setYear = useCallback(
+    (y: string) => {
+      setPeriode((p) => {
+        if (p?.annee === y) return p;
+        const a = annees?.find((x) => String(x.annee) === y);
+        return a ? periodeSurAnnee(a, p ?? undefined) : p;
+      });
+    },
+    [annees],
+  );
+  const setSelectedMonth = useCallback((m: string) => {
+    setPeriode((p) =>
+      !p || p.fin === m ? p : { ...p, fin: m, debut: p.debut > m ? m : p.debut },
+    );
+  }, []);
+  // Le mode et la granularité n'existent plus : les onglets n'en changent pas.
+  const sansEffet = useCallback(() => {}, []);
+
+  // Sur un onglet de soldes, le curseur ne règle que la fin : le début choisi
+  // pour les onglets de flux est conservé.
+  const changerPeriode = useCallback(
+    (p: Periode) => {
+      setPeriode((prev) =>
+        finSeule && prev && prev.annee === p.annee
+          ? { ...p, debut: prev.debut > p.fin ? p.fin : prev.debut }
+          : p,
+      );
+    },
+    [finSeule],
+  );
 
   const roleLabel = getRoleLabel(session.user.role);
   const roleBadgeVariant = getRoleBadgeVariant(session.user.role);
 
-  // Onglets Dettes et Recouvrement : le mode de calcul est verrouillé sur
-  // "Cumulé". La granularité courante (mois/annee) détermine le periodType
-  // précis : "ytd-day" (vue jour avec baseline Jan→mois-1) ou "ytd" (mensuel
-  // Jan→Déc).
+  // Si l'utilisateur tente d'accéder à un onglet grisé ou interdit (par exemple
+  // via l'URL), on le ramène automatiquement sur le premier onglet utilisable.
   useEffect(() => {
-    if (activeTab === "dettes" || activeTab === "recouvrement") {
-      const target = cumulGranularity === "annee" ? "ytd" : "ytd-day";
-      if (periodType !== target) setPeriodType(target);
+    if (
+      DISABLED_TAB_IDS.has(activeTab) ||
+      (!hasReporting && REPORTING_TAB_IDS.has(activeTab)) ||
+      !ongletsPermis.some((t) => t.id === activeTab)
+    ) {
+      setActiveTab(ongletParDefaut);
     }
-  }, [activeTab, periodType, cumulGranularity]);
-
-  // Si l'utilisateur tente d'accéder à un onglet grisé (par exemple via
-  // l'URL), on le ramène automatiquement sur la Synthèse Financière.
-  useEffect(() => {
-    if (DISABLED_TAB_IDS.has(activeTab)) {
-      setActiveTab("overview");
-      return;
-    }
-    if (!hasReporting && REPORTING_TAB_IDS.has(activeTab)) {
-      setActiveTab("overview");
-    }
-  }, [hasReporting, activeTab]);
+  }, [hasReporting, activeTab, ongletsPermis, ongletParDefaut]);
 
   return (
     <DashboardLayout>
       <div className="h-screen flex overflow-hidden">
         {/* ===== LEFT: Locked nav column ===== */}
         <aside className="w-[260px] shrink-0 border-r border-[#D0E3F5] flex flex-col px-6 py-6 overflow-y-auto">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.refresh()}
-            className="rounded-full bg-[#EBF5FF] text-[#335890] border-[#D0E3F5] hover:bg-[#D0E3F5] w-fit mb-6"
+          {/* Rafraîchir : en tête de colonne. Recharge les données de l'onglet
+              en cours (remontage) et celles du serveur. */}
+          <button
+            type="button"
+            onClick={() => {
+              setVersionDonnees((v) => v + 1);
+              router.refresh();
+            }}
+            className="mb-3 flex items-center gap-2 w-full px-3 py-2 rounded-lg text-sm font-medium text-[#335890] hover:bg-[#EBF5FF] hover:text-[#0077C3] transition-colors"
           >
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Rafraichir
-          </Button>
+            <RefreshCw className="w-4 h-4" />
+            Rafraîchir
+          </button>
 
           {/* Client Info */}
           <div className="flex items-center gap-3 mb-6">
@@ -213,20 +373,17 @@ export default function ClientDetailsClient({
           </div>
 
           <nav className="space-y-1">
-            {CLIENT_TABS.map((tab, idx) => {
-              const active = activeTab === tab.id;
-              // Separator before "Membres" (index 6) — Dettes (idx=4) et
-              // Bilan (idx=5) restent groupés avec les onglets reporting
-              // (Synthèse, Chiffres, Résultats, Recouvrement).
-              const showSeparator = idx === 6;
-              const permanentlyDisabled = DISABLED_TAB_IDS.has(tab.id);
-              const disabled =
-                permanentlyDisabled ||
-                (REPORTING_TAB_IDS.has(tab.id) && !hasReporting);
-              return (
-                <div key={tab.id}>
-                  {showSeparator && <div className="h-px bg-[#D0E3F5] my-2" />}
+            {(() => {
+              // Un onglet de la navigation (reporting ou non).
+              const onglet = (tab: (typeof CLIENT_TABS)[number], dansGroupe: boolean) => {
+                const active = activeTab === tab.id;
+                const permanentlyDisabled = DISABLED_TAB_IDS.has(tab.id);
+                const disabled =
+                  permanentlyDisabled ||
+                  (REPORTING_TAB_IDS.has(tab.id) && !hasReporting);
+                return (
                   <button
+                    key={tab.id}
                     onClick={() => {
                       if (disabled) return;
                       setActiveTab(tab.id);
@@ -240,7 +397,7 @@ export default function ClientDetailsClient({
                           : undefined
                     }
                     aria-disabled={disabled}
-                    className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-sm font-medium transition-colors ${
+                    className={`flex items-center gap-3 w-full text-left leading-tight ${dansGroupe ? "px-3 py-2.5" : "px-4 py-3"} rounded-lg text-sm font-medium transition-colors ${
                       active
                         ? "bg-[#0077C3] text-white"
                         : disabled
@@ -248,35 +405,61 @@ export default function ClientDetailsClient({
                           : "text-[#335890] hover:bg-[#EBF5FF] hover:text-[#0077C3]"
                     }`}
                   >
-                    <tab.icon className="w-5 h-5" />
+                    <tab.icon className="w-5 h-5 shrink-0" />
                     {tab.label}
                   </button>
-                </div>
+                );
+              };
+
+              const ongletsReporting = ongletsPermis.filter((t) => GROUPE_REPORTING.has(t.id));
+              const autresOnglets = ongletsPermis.filter((t) => !GROUPE_REPORTING.has(t.id));
+              // Replié, l'en-tête signale qu'un onglet du groupe est affiché.
+              const groupeActif = GROUPE_REPORTING.has(activeTab);
+
+              return (
+                <>
+                  {ongletsReporting.length > 0 && (
+                    <>
+                    {/* Accordéon « Reporting financier » */}
+                    <button
+                      type="button"
+                      onClick={() => setReportingOuvert((o) => !o)}
+                      aria-expanded={reportingOuvert}
+                      aria-controls="nav-reporting-financier"
+                      className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left text-sm font-semibold transition-colors ${
+                        !reportingOuvert && groupeActif
+                          ? "bg-[#EBF5FF] text-[#0077C3]"
+                          : "text-[#00122E] hover:bg-[#EBF5FF] hover:text-[#0077C3]"
+                      }`}
+                    >
+                      <PiPresentationChartDuotone className="w-5 h-5 shrink-0" />
+                      <span className="flex-1">Reporting financier</span>
+                      <ChevronDown
+                        className={`w-4 h-4 shrink-0 transition-transform duration-200 ${reportingOuvert ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                    <div
+                      id="nav-reporting-financier"
+                      className={`grid transition-[grid-template-rows] duration-200 ease-out ${
+                        reportingOuvert ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                      }`}
+                    >
+                      <div className="overflow-hidden">
+                        <div className="ml-4 space-y-1 border-l border-[#D0E3F5] pl-2 py-1">
+                          {ongletsReporting.map((tab) => onglet(tab, true))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="h-px bg-[#D0E3F5] my-2" />
+                    </>
+                  )}
+
+                  {autresOnglets.map((tab) => onglet(tab, false))}
+                </>
               );
-            })}
+            })()}
           </nav>
-
-          {/* Currency info */}
-          <div className="mt-6 px-4 py-3 bg-[#F5F9FF] rounded-lg border border-[#D0E3F5]">
-            <p className="text-[10px] text-[#94A3B8] uppercase mb-0.5">
-              Devise
-            </p>
-            <p className="text-sm font-semibold text-[#00122E]">
-              FCFA{" "}
-              <span className="text-xs font-normal text-[#335890]">
-                (unité : K FCFA)
-              </span>
-            </p>
-          </div>
-
-          <div className="mt-4">
-            <Link href="/clients">
-              <button className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-sm font-medium text-[#335890] hover:bg-[#EBF5FF] hover:text-[#0077C3] transition-colors">
-                <ChevronLeft className="w-5 h-5" />
-                Retour aux clients
-              </button>
-            </Link>
-          </div>
         </aside>
 
         {/* ===== RIGHT: Scrollable content ===== */}
@@ -284,10 +467,27 @@ export default function ClientDetailsClient({
           <div className="px-8 py-6">
             {/* Top bar: title + user */}
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-[#00122E]">
-                {CLIENT_TABS.find((t) => t.id === activeTab)?.label ||
-                  "Synthèse Financière"}
-              </h2>
+              <div>
+                <h2 className="text-xl font-bold text-[#00122E]">
+                  {CLIENT_TABS.find((t) => t.id === activeTab)?.label ||
+                    "Synthèse Financière"}
+                </h2>
+                {/* Sous le titre : retour à la liste et devise des montants. */}
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Link
+                    href="/clients"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-sm font-medium bg-[#EBF5FF] text-[#335890] border border-[#D0E3F5] hover:bg-[#D0E3F5] transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    Retour aux clients
+                  </Link>
+                  <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-sm bg-[#F5F9FF] border border-[#D0E3F5]">
+                    <span className="text-[10px] text-[#94A3B8] uppercase">Devise</span>
+                    <span className="font-semibold text-[#00122E]">{DEVISE}</span>
+                    <span className="text-xs text-[#335890]">(unité : {UNITE_ABREGEE})</span>
+                  </span>
+                </div>
+              </div>
               <div className="flex items-center gap-3">
                 <div className="text-right">
                   <p className="text-xs text-[#335890]">Utilisateur</p>
@@ -317,6 +517,23 @@ export default function ClientDetailsClient({
 
             {/* Action buttons */}
             <div className="flex items-center justify-end gap-2 mb-6">
+              {hasReporting && canViewReporting && (
+                <div
+                  className="flex items-center gap-2 rounded-full border border-[#D0E3F5] px-4 h-9"
+                  title="Inclure les écritures saisies de l'utilisateur dans tous les calculs du reporting (désactivé = masquées)"
+                >
+                  <span className="text-xs text-[#335890] whitespace-nowrap">
+                    Prendre en compte les saisies
+                  </span>
+                  <Switch
+                    checked={!excludeManual}
+                    onCheckedChange={(v) => toggleExcludeManual(!v)}
+                    disabled={togglingManual}
+                    aria-label="Prendre en compte les saisies utilisateur dans le reporting"
+                  />
+                </div>
+              )}
+
               {canDelete && !client.isSelfEntity && (
                 <Button
                   variant="outline"
@@ -344,11 +561,41 @@ export default function ClientDetailsClient({
                 className="gap-2 bg-gradient-to-r from-[#0077C3] to-[#0095F4] hover:from-[#005992] hover:to-[#0077C3] rounded-full"
               >
                 <Plus className="w-4 h-4" />
-                Créer un reporting
+                Importer documents
               </Button>
             </div>
 
-            <div className="min-w-0">
+            {/* Le membre sait que son administrateur a restreint son accès. */}
+            {GROUPE_REPORTING.has(activeTab) && masquesReporting.length > 0 && (
+              <p className="flex items-center gap-2 mb-4 text-xs text-[#335890]">
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                Certains éléments de ce dossier sont masqués pour votre profil par un administrateur.
+              </p>
+            )}
+
+            {GROUPE_REPORTING.has(activeTab) &&
+              hasReporting &&
+              periode &&
+              annees &&
+              annees.length > 0 && (
+                <div className="mb-6">
+                  <FiltrePeriode
+                    annees={annees}
+                    valeur={finSeule ? { ...periode, debut: premierMois } : periode}
+                    finSeule={finSeule}
+                    onChange={changerPeriode}
+                  />
+                </div>
+              )}
+
+            <VisibiliteProvider masques={masquesReporting} peutExporter={canExportReporting}>
+            {/* Les onglets de reporting attendent la période (exercices importés). */}
+            {GROUPE_REPORTING.has(activeTab) && hasReporting && canViewReporting && annees === null ? (
+              <div className="flex items-center justify-center h-64 text-sm text-[#335890]">
+                Chargement des périodes…
+              </div>
+            ) : (
+            <div className="min-w-0" key={versionDonnees}>
               {/* Onglets financiers — instance unique pour préserver les filtres
                 entre Synthèse / Chiffres / Résultats. Recouvrement a ses
                 propres filtres internes. */}
@@ -385,14 +632,15 @@ export default function ClientDetailsClient({
                       </h3>
                       <p className="text-sm text-[#335890] mb-6">
                         Créez un premier reporting pour visualiser la synthèse,
-                        le chiffre d&apos;affaires et les résultats de ce client.
+                        le chiffre d&apos;affaires et les résultats de ce
+                        client.
                       </p>
                       <Button
                         onClick={() => setShowUploadDialog(true)}
                         className="gap-2 bg-gradient-to-r from-[#0077C3] to-[#0095F4] hover:from-[#005992] hover:to-[#0077C3] rounded-full"
                       >
                         <Plus className="w-4 h-4" />
-                        Créer un reporting
+                        Importer documents
                       </Button>
                     </Card>
                   );
@@ -403,14 +651,15 @@ export default function ClientDetailsClient({
                     clientId={client.id}
                     activeTab={internalTab}
                     hideNav
+                    startMonth={startMonth}
                     year={year}
                     setYear={setYear}
                     periodType={periodType}
-                    setPeriodType={setPeriodType}
+                    setPeriodType={sansEffet}
                     selectedMonth={selectedMonth}
                     setSelectedMonth={setSelectedMonth}
                     cumulGranularity={cumulGranularity}
-                    setCumulGranularity={setCumulGranularity}
+                    setCumulGranularity={sansEffet}
                   />
                 );
               })()}
@@ -424,11 +673,11 @@ export default function ClientDetailsClient({
                     year={year}
                     setYear={setYear}
                     periodType={periodType}
-                    setPeriodType={setPeriodType}
+                    setPeriodType={sansEffet}
                     selectedMonth={selectedMonth}
                     setSelectedMonth={setSelectedMonth}
                     cumulGranularity={cumulGranularity}
-                    setCumulGranularity={setCumulGranularity}
+                    setCumulGranularity={sansEffet}
                   />
                 ) : (
                   <Card className="p-12 border-[#D0E3F5] text-center">
@@ -439,15 +688,15 @@ export default function ClientDetailsClient({
                       Aucun reporting financier
                     </h3>
                     <p className="text-sm text-[#335890] mb-6">
-                      Créez un premier reporting pour visualiser les dettes de ce
-                      client.
+                      Créez un premier reporting pour visualiser les dettes de
+                      ce client.
                     </p>
                     <Button
                       onClick={() => setShowUploadDialog(true)}
                       className="gap-2 bg-gradient-to-r from-[#0077C3] to-[#0095F4] hover:from-[#005992] hover:to-[#0077C3] rounded-full"
                     >
                       <Plus className="w-4 h-4" />
-                      Créer un reporting
+                      Importer documents
                     </Button>
                   </Card>
                 ))}
@@ -455,17 +704,136 @@ export default function ClientDetailsClient({
               {/* Bilan — composant dédié minimaliste, partage les mêmes
                   filtres que les autres onglets reporting via les props
                   ci-dessous. Contenu à enrichir ultérieurement. */}
-              {activeTab === "bilan" &&
+              {activeTab === "dettes-ct" &&
                 (hasReporting ? (
-                  <ClientBilanTab
+                  <ClientDettesCourtTermeTab
+                    clientId={client.id}
                     year={year}
                     setYear={setYear}
                     periodType={periodType}
-                    setPeriodType={setPeriodType}
+                    setPeriodType={sansEffet}
                     selectedMonth={selectedMonth}
                     setSelectedMonth={setSelectedMonth}
                     cumulGranularity={cumulGranularity}
-                    setCumulGranularity={setCumulGranularity}
+                    setCumulGranularity={sansEffet}
+                  />
+                ) : (
+                  <Card className="p-12 border-[#D0E3F5] text-center">
+                    <h3 className="text-lg font-semibold text-[#00122E] mb-1">
+                      Aucun reporting financier
+                    </h3>
+                    <p className="text-sm text-[#335890]">
+                      Importez un grand livre pour analyser les dettes court terme.
+                    </p>
+                  </Card>
+                ))}
+
+              {activeTab === "tresorerie" &&
+                (hasReporting ? (
+                  <ClientTresorerieTab
+                    clientId={client.id}
+                    year={year}
+                    setYear={setYear}
+                    setPeriodType={sansEffet}
+                    selectedMonth={selectedMonth}
+                    setSelectedMonth={setSelectedMonth}
+                    cumulGranularity={cumulGranularity}
+                    setCumulGranularity={sansEffet}
+                  />
+                ) : (
+                  <Card className="p-12 border-[#D0E3F5] text-center">
+                    <h3 className="text-lg font-semibold text-[#00122E] mb-1">
+                      Aucun reporting financier
+                    </h3>
+                    <p className="text-sm text-[#335890]">
+                      Importez un grand livre pour analyser la trésorerie.
+                    </p>
+                  </Card>
+                ))}
+
+              {activeTab === "dettes-fi" &&
+                (hasReporting ? (
+                  <ClientDettesFinancieresTab
+                    clientId={client.id}
+                    year={year}
+                    setYear={setYear}
+                    setPeriodType={sansEffet}
+                    selectedMonth={selectedMonth}
+                    setSelectedMonth={setSelectedMonth}
+                    cumulGranularity={cumulGranularity}
+                    setCumulGranularity={sansEffet}
+                  />
+                ) : (
+                  <Card className="p-12 border-[#D0E3F5] text-center">
+                    <h3 className="text-lg font-semibold text-[#00122E] mb-1">
+                      Aucun reporting financier
+                    </h3>
+                    <p className="text-sm text-[#335890]">
+                      Importez un grand livre pour analyser les dettes financières.
+                    </p>
+                  </Card>
+                ))}
+
+              {activeTab === "ratios" &&
+                (hasReporting ? (
+                  <ClientRatiosTab
+                    clientId={client.id}
+                    year={year}
+                    setYear={setYear}
+                    setPeriodType={sansEffet}
+                    selectedMonth={selectedMonth}
+                    setSelectedMonth={setSelectedMonth}
+                    cumulGranularity={cumulGranularity}
+                    setCumulGranularity={sansEffet}
+                  />
+                ) : (
+                  <Card className="p-12 border-[#D0E3F5] text-center">
+                    <h3 className="text-lg font-semibold text-[#00122E] mb-1">
+                      Aucun reporting financier
+                    </h3>
+                    <p className="text-sm text-[#335890]">
+                      Importez un grand livre pour calculer les ratios bilantiels.
+                    </p>
+                  </Card>
+                ))}
+
+              {activeTab === "etats" &&
+                (hasReporting ? (
+                  <ClientEtatsFinanciersTab
+                    clientId={client.id}
+                    startMonth={startMonth}
+                    year={year}
+                    setYear={setYear}
+                    periodType={periodType}
+                    setPeriodType={sansEffet}
+                    selectedMonth={selectedMonth}
+                    setSelectedMonth={setSelectedMonth}
+                    cumulGranularity={cumulGranularity}
+                    setCumulGranularity={sansEffet}
+                  />
+                ) : (
+                  <Card className="p-12 border-[#D0E3F5] text-center">
+                    <h3 className="text-lg font-semibold text-[#00122E] mb-1">
+                      Aucun reporting financier
+                    </h3>
+                    <p className="text-sm text-[#335890]">
+                      Importez un grand livre pour générer les états financiers.
+                    </p>
+                  </Card>
+                ))}
+
+              {activeTab === "bilan" &&
+                (hasReporting ? (
+                  <ClientBilanTab
+                    clientId={client.id}
+                    year={year}
+                    setYear={setYear}
+                    periodType={periodType}
+                    setPeriodType={sansEffet}
+                    selectedMonth={selectedMonth}
+                    setSelectedMonth={setSelectedMonth}
+                    cumulGranularity={cumulGranularity}
+                    setCumulGranularity={sansEffet}
                   />
                 ) : (
                   <Card className="p-12 border-[#D0E3F5] text-center">
@@ -484,116 +852,56 @@ export default function ClientDetailsClient({
                       className="gap-2 bg-gradient-to-r from-[#0077C3] to-[#0095F4] hover:from-[#005992] hover:to-[#0077C3] rounded-full"
                     >
                       <Plus className="w-4 h-4" />
-                      Créer un reporting
+                      Importer documents
                     </Button>
                   </Card>
                 ))}
 
               {/* Members */}
               {activeTab === "members" && (
-                <Card className="p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-lg font-semibold text-[#00122E]">
-                      Membres assignés
-                    </h2>
-                    {canAssignMembers && (
-                      <Link href={`/clients/${client.id}/assign`}>
-                        <Button size="sm" className="gap-2">
-                          <UserPlus className="w-4 h-4" />
-                          Gérer les membres
-                        </Button>
-                      </Link>
-                    )}
-                  </div>
-
-                  {client.assignedMembers &&
-                  client.assignedMembers.length > 0 ? (
-                    <div className="border border-[#D0E3F5] rounded-xl overflow-hidden">
-                      <table className="w-full">
-                        <thead>
-                          <tr className="border-b border-[#D0E3F5] bg-[#F5F9FF]">
-                            <th className="text-left px-4 py-3 text-xs font-semibold text-[#335890] uppercase">
-                              Membre
-                            </th>
-                            <th className="text-left px-4 py-3 text-xs font-semibold text-[#335890] uppercase">
-                              Email
-                            </th>
-                            <th className="text-left px-4 py-3 text-xs font-semibold text-[#335890] uppercase">
-                              Rôle
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {client.assignedMembers.map(
-                            (member: any, idx: number) => (
-                              <tr
-                                key={member.id}
-                                className={`border-b border-[#D0E3F5] last:border-b-0 ${
-                                  idx % 2 === 0 ? "bg-white" : "bg-[#FAFCFF]"
-                                }`}
-                              >
-                                <td className="px-4 py-3">
-                                  <div className="flex items-center gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-[#EBF5FF] flex items-center justify-center text-sm font-semibold text-[#0077C3]">
-                                      {member.firstName
-                                        ? member.firstName
-                                            .charAt(0)
-                                            .toUpperCase()
-                                        : member.email.charAt(0).toUpperCase()}
-                                    </div>
-                                    <span className="text-sm font-medium text-[#00122E]">
-                                      {member.firstName && member.lastName
-                                        ? `${member.firstName} ${member.lastName}`
-                                        : member.email}
-                                    </span>
-                                  </div>
-                                </td>
-                                <td className="px-4 py-3 text-sm text-[#335890]">
-                                  {member.email}
-                                </td>
-                                <td className="px-4 py-3">
-                                  <Badge
-                                    variant={
-                                      getRoleBadgeVariant(member.role) as any
-                                    }
-                                    className="text-xs"
-                                  >
-                                    {getRoleLabel(member.role)}
-                                  </Badge>
-                                </td>
-                              </tr>
-                            ),
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="text-center py-12">
-                      <Users className="w-12 h-12 text-[#D0E3F5] mx-auto mb-3" />
-                      <p className="text-[#335890]">Aucun membre assigné</p>
-                      {canAssignMembers && (
-                        <Link href={`/clients/${client.id}/assign`}>
-                          <Button variant="outline" className="mt-4 gap-2">
-                            <UserPlus className="w-4 h-4" />
-                            Assigner des membres
-                          </Button>
-                        </Link>
-                      )}
-                    </div>
-                  )}
-                </Card>
+                <MembresTab clientId={client.id} clientName={client.name} />
               )}
 
               {/* Reporting Financier */}
               {activeTab === "declaration" && (
                 <Tabs value="declaration">
-                  <DeclarationTabs clientId={client.id} />
+                  <DeclarationTabs clientId={client.id} canDeleteFiles={canDeleteFiles} />
                 </Tabs>
               )}
 
+              {/* Saisie — lignes comptables manuelles */}
+              {activeTab === "saisie" &&
+                (hasReporting ? (
+                  <SaisieTab clientId={client.id} />
+                ) : (
+                  <Card className="p-12 border-[#D0E3F5] text-center">
+                    <div className="mx-auto w-14 h-14 rounded-full bg-[#EBF5FF] flex items-center justify-center mb-4">
+                      <Plus className="w-6 h-6 text-[#0077C3]" />
+                    </div>
+                    <h3 className="text-lg font-semibold text-[#00122E] mb-1">
+                      Aucun grand livre importé
+                    </h3>
+                    <p className="text-sm text-[#335890] mb-6">
+                      Importez d&apos;abord un reporting pour saisir des lignes
+                      comptables.
+                    </p>
+                    <Button
+                      onClick={() => setShowUploadDialog(true)}
+                      className="gap-2 bg-gradient-to-r from-[#0077C3] to-[#0095F4] hover:from-[#005992] hover:to-[#0077C3] rounded-full"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Importer documents
+                    </Button>
+                  </Card>
+                ))}
+
               {/* Files */}
-              {activeTab === "files" && <FilesTabs clientId={client.id} />}
+              {activeTab === "files" && (
+                <FilesTabs clientId={client.id} canDeleteFiles={canDeleteFiles} />
+              )}
             </div>
+            )}
+            </VisibiliteProvider>
           </div>
         </main>
       </div>
@@ -618,20 +926,6 @@ export default function ClientDetailsClient({
         onClose={() => setShowDeleteDialog(false)}
       />
 
-      {/* Demande de filtre au premier chargement quand un reporting existe et
-          qu'aucun filtre n'a encore été défini dans l'URL ni mémorisé. */}
-      <ReportingParamsDialog
-        open={showParamsDialog}
-        clientName={client.name}
-        onClose={() => setShowParamsDialog(false)}
-        onValidate={(params) => {
-          const qs = paramsToQuery(params);
-          // Mémoriser les paramètres : on ne redemandera plus pour ce client.
-          saveReportingParams(client.id, qs);
-          setShowParamsDialog(false);
-          router.replace(`/clients/${client.id}?${qs}`);
-        }}
-      />
     </DashboardLayout>
   );
 }

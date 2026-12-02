@@ -60,6 +60,11 @@ export type Client = Prisma.ClientModel
  */
 export type ClientAssignment = Prisma.ClientAssignmentModel
 /**
+ * Model MemberReportingAccess
+ * 
+ */
+export type MemberReportingAccess = Prisma.MemberReportingAccessModel
+/**
  * Model Folder
  * 
  */
@@ -90,6 +95,11 @@ export type NormalFileHistory = Prisma.NormalFileHistoryModel
  */
 export type ComptableFileHistory = Prisma.ComptableFileHistoryModel
 /**
+ * Model DimensionUpdate
+ * 
+ */
+export type DimensionUpdate = Prisma.DimensionUpdateModel
+/**
  * Model FileTypePattern
  * 
  */
@@ -99,3 +109,8 @@ export type FileTypePattern = Prisma.FileTypePatternModel
  * 
  */
 export type ComptablePeriod = Prisma.ComptablePeriodModel
+/**
+ * Model ManualLedgerEntry
+ * 
+ */
+export type ManualLedgerEntry = Prisma.ManualLedgerEntryModel

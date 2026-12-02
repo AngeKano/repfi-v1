@@ -36,6 +36,7 @@ export type ClientMinAggregateOutputType = {
   companyId: string | null
   isSelfEntity: boolean | null
   assujettiTVA: boolean | null
+  excludeManualEntries: boolean | null
   createdById: string | null
   modifiedById: string | null
   createdAt: Date | null
@@ -54,6 +55,7 @@ export type ClientMaxAggregateOutputType = {
   companyId: string | null
   isSelfEntity: boolean | null
   assujettiTVA: boolean | null
+  excludeManualEntries: boolean | null
   createdById: string | null
   modifiedById: string | null
   createdAt: Date | null
@@ -72,6 +74,7 @@ export type ClientCountAggregateOutputType = {
   companyId: number
   isSelfEntity: number
   assujettiTVA: number
+  excludeManualEntries: number
   createdById: number
   modifiedById: number
   createdAt: number
@@ -92,6 +95,7 @@ export type ClientMinAggregateInputType = {
   companyId?: true
   isSelfEntity?: true
   assujettiTVA?: true
+  excludeManualEntries?: true
   createdById?: true
   modifiedById?: true
   createdAt?: true
@@ -110,6 +114,7 @@ export type ClientMaxAggregateInputType = {
   companyId?: true
   isSelfEntity?: true
   assujettiTVA?: true
+  excludeManualEntries?: true
   createdById?: true
   modifiedById?: true
   createdAt?: true
@@ -128,6 +133,7 @@ export type ClientCountAggregateInputType = {
   companyId?: true
   isSelfEntity?: true
   assujettiTVA?: true
+  excludeManualEntries?: true
   createdById?: true
   modifiedById?: true
   createdAt?: true
@@ -219,6 +225,7 @@ export type ClientGroupByOutputType = {
   companyId: string
   isSelfEntity: boolean
   assujettiTVA: boolean
+  excludeManualEntries: boolean
   createdById: string
   modifiedById: string | null
   createdAt: Date
@@ -258,6 +265,7 @@ export type ClientWhereInput = {
   companyId?: Prisma.StringFilter<"Client"> | string
   isSelfEntity?: Prisma.BoolFilter<"Client"> | boolean
   assujettiTVA?: Prisma.BoolFilter<"Client"> | boolean
+  excludeManualEntries?: Prisma.BoolFilter<"Client"> | boolean
   createdById?: Prisma.StringFilter<"Client"> | string
   modifiedById?: Prisma.StringNullableFilter<"Client"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Client"> | Date | string
@@ -271,6 +279,9 @@ export type ClientWhereInput = {
   folders?: Prisma.FolderListRelationFilter
   normalFiles?: Prisma.NormalFileListRelationFilter
   socialNetworks?: Prisma.SocialNetworkListRelationFilter
+  manualEntries?: Prisma.ManualLedgerEntryListRelationFilter
+  dimensionUpdates?: Prisma.DimensionUpdateListRelationFilter
+  memberReportingAccess?: Prisma.MemberReportingAccessListRelationFilter
 }
 
 export type ClientOrderByWithRelationInput = {
@@ -285,6 +296,7 @@ export type ClientOrderByWithRelationInput = {
   companyId?: Prisma.SortOrder
   isSelfEntity?: Prisma.SortOrder
   assujettiTVA?: Prisma.SortOrder
+  excludeManualEntries?: Prisma.SortOrder
   createdById?: Prisma.SortOrder
   modifiedById?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -298,6 +310,9 @@ export type ClientOrderByWithRelationInput = {
   folders?: Prisma.FolderOrderByRelationAggregateInput
   normalFiles?: Prisma.NormalFileOrderByRelationAggregateInput
   socialNetworks?: Prisma.SocialNetworkOrderByRelationAggregateInput
+  manualEntries?: Prisma.ManualLedgerEntryOrderByRelationAggregateInput
+  dimensionUpdates?: Prisma.DimensionUpdateOrderByRelationAggregateInput
+  memberReportingAccess?: Prisma.MemberReportingAccessOrderByRelationAggregateInput
 }
 
 export type ClientWhereUniqueInput = Prisma.AtLeast<{
@@ -315,6 +330,7 @@ export type ClientWhereUniqueInput = Prisma.AtLeast<{
   companyId?: Prisma.StringFilter<"Client"> | string
   isSelfEntity?: Prisma.BoolFilter<"Client"> | boolean
   assujettiTVA?: Prisma.BoolFilter<"Client"> | boolean
+  excludeManualEntries?: Prisma.BoolFilter<"Client"> | boolean
   createdById?: Prisma.StringFilter<"Client"> | string
   modifiedById?: Prisma.StringNullableFilter<"Client"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Client"> | Date | string
@@ -328,6 +344,9 @@ export type ClientWhereUniqueInput = Prisma.AtLeast<{
   folders?: Prisma.FolderListRelationFilter
   normalFiles?: Prisma.NormalFileListRelationFilter
   socialNetworks?: Prisma.SocialNetworkListRelationFilter
+  manualEntries?: Prisma.ManualLedgerEntryListRelationFilter
+  dimensionUpdates?: Prisma.DimensionUpdateListRelationFilter
+  memberReportingAccess?: Prisma.MemberReportingAccessListRelationFilter
 }, "id">
 
 export type ClientOrderByWithAggregationInput = {
@@ -342,6 +361,7 @@ export type ClientOrderByWithAggregationInput = {
   companyId?: Prisma.SortOrder
   isSelfEntity?: Prisma.SortOrder
   assujettiTVA?: Prisma.SortOrder
+  excludeManualEntries?: Prisma.SortOrder
   createdById?: Prisma.SortOrder
   modifiedById?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -366,6 +386,7 @@ export type ClientScalarWhereWithAggregatesInput = {
   companyId?: Prisma.StringWithAggregatesFilter<"Client"> | string
   isSelfEntity?: Prisma.BoolWithAggregatesFilter<"Client"> | boolean
   assujettiTVA?: Prisma.BoolWithAggregatesFilter<"Client"> | boolean
+  excludeManualEntries?: Prisma.BoolWithAggregatesFilter<"Client"> | boolean
   createdById?: Prisma.StringWithAggregatesFilter<"Client"> | string
   modifiedById?: Prisma.StringNullableWithAggregatesFilter<"Client"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Client"> | Date | string
@@ -383,6 +404,7 @@ export type ClientCreateInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -394,6 +416,9 @@ export type ClientCreateInput = {
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateInput = {
@@ -408,6 +433,7 @@ export type ClientUncheckedCreateInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -418,6 +444,9 @@ export type ClientUncheckedCreateInput = {
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientUpdateInput = {
@@ -431,6 +460,7 @@ export type ClientUpdateInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -442,6 +472,9 @@ export type ClientUpdateInput = {
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateInput = {
@@ -456,6 +489,7 @@ export type ClientUncheckedUpdateInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -466,6 +500,9 @@ export type ClientUncheckedUpdateInput = {
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientCreateManyInput = {
@@ -480,6 +517,7 @@ export type ClientCreateManyInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -497,6 +535,7 @@ export type ClientUpdateManyMutationInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -513,6 +552,7 @@ export type ClientUncheckedUpdateManyInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -541,6 +581,7 @@ export type ClientCountOrderByAggregateInput = {
   companyId?: Prisma.SortOrder
   isSelfEntity?: Prisma.SortOrder
   assujettiTVA?: Prisma.SortOrder
+  excludeManualEntries?: Prisma.SortOrder
   createdById?: Prisma.SortOrder
   modifiedById?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -559,6 +600,7 @@ export type ClientMaxOrderByAggregateInput = {
   companyId?: Prisma.SortOrder
   isSelfEntity?: Prisma.SortOrder
   assujettiTVA?: Prisma.SortOrder
+  excludeManualEntries?: Prisma.SortOrder
   createdById?: Prisma.SortOrder
   modifiedById?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -577,6 +619,7 @@ export type ClientMinOrderByAggregateInput = {
   companyId?: Prisma.SortOrder
   isSelfEntity?: Prisma.SortOrder
   assujettiTVA?: Prisma.SortOrder
+  excludeManualEntries?: Prisma.SortOrder
   createdById?: Prisma.SortOrder
   modifiedById?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -733,6 +776,20 @@ export type ClientUpdateOneRequiredWithoutAssignmentsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ClientUpdateToOneWithWhereWithoutAssignmentsInput, Prisma.ClientUpdateWithoutAssignmentsInput>, Prisma.ClientUncheckedUpdateWithoutAssignmentsInput>
 }
 
+export type ClientCreateNestedOneWithoutMemberReportingAccessInput = {
+  create?: Prisma.XOR<Prisma.ClientCreateWithoutMemberReportingAccessInput, Prisma.ClientUncheckedCreateWithoutMemberReportingAccessInput>
+  connectOrCreate?: Prisma.ClientCreateOrConnectWithoutMemberReportingAccessInput
+  connect?: Prisma.ClientWhereUniqueInput
+}
+
+export type ClientUpdateOneRequiredWithoutMemberReportingAccessNestedInput = {
+  create?: Prisma.XOR<Prisma.ClientCreateWithoutMemberReportingAccessInput, Prisma.ClientUncheckedCreateWithoutMemberReportingAccessInput>
+  connectOrCreate?: Prisma.ClientCreateOrConnectWithoutMemberReportingAccessInput
+  upsert?: Prisma.ClientUpsertWithoutMemberReportingAccessInput
+  connect?: Prisma.ClientWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ClientUpdateToOneWithWhereWithoutMemberReportingAccessInput, Prisma.ClientUpdateWithoutMemberReportingAccessInput>, Prisma.ClientUncheckedUpdateWithoutMemberReportingAccessInput>
+}
+
 export type ClientCreateNestedOneWithoutFoldersInput = {
   create?: Prisma.XOR<Prisma.ClientCreateWithoutFoldersInput, Prisma.ClientUncheckedCreateWithoutFoldersInput>
   connectOrCreate?: Prisma.ClientCreateOrConnectWithoutFoldersInput
@@ -791,6 +848,20 @@ export type ClientUpdateOneRequiredWithoutComptableFilesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ClientUpdateToOneWithWhereWithoutComptableFilesInput, Prisma.ClientUpdateWithoutComptableFilesInput>, Prisma.ClientUncheckedUpdateWithoutComptableFilesInput>
 }
 
+export type ClientCreateNestedOneWithoutDimensionUpdatesInput = {
+  create?: Prisma.XOR<Prisma.ClientCreateWithoutDimensionUpdatesInput, Prisma.ClientUncheckedCreateWithoutDimensionUpdatesInput>
+  connectOrCreate?: Prisma.ClientCreateOrConnectWithoutDimensionUpdatesInput
+  connect?: Prisma.ClientWhereUniqueInput
+}
+
+export type ClientUpdateOneRequiredWithoutDimensionUpdatesNestedInput = {
+  create?: Prisma.XOR<Prisma.ClientCreateWithoutDimensionUpdatesInput, Prisma.ClientUncheckedCreateWithoutDimensionUpdatesInput>
+  connectOrCreate?: Prisma.ClientCreateOrConnectWithoutDimensionUpdatesInput
+  upsert?: Prisma.ClientUpsertWithoutDimensionUpdatesInput
+  connect?: Prisma.ClientWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ClientUpdateToOneWithWhereWithoutDimensionUpdatesInput, Prisma.ClientUpdateWithoutDimensionUpdatesInput>, Prisma.ClientUncheckedUpdateWithoutDimensionUpdatesInput>
+}
+
 export type ClientCreateNestedOneWithoutComptablePeriodsInput = {
   create?: Prisma.XOR<Prisma.ClientCreateWithoutComptablePeriodsInput, Prisma.ClientUncheckedCreateWithoutComptablePeriodsInput>
   connectOrCreate?: Prisma.ClientCreateOrConnectWithoutComptablePeriodsInput
@@ -805,6 +876,20 @@ export type ClientUpdateOneRequiredWithoutComptablePeriodsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.ClientUpdateToOneWithWhereWithoutComptablePeriodsInput, Prisma.ClientUpdateWithoutComptablePeriodsInput>, Prisma.ClientUncheckedUpdateWithoutComptablePeriodsInput>
 }
 
+export type ClientCreateNestedOneWithoutManualEntriesInput = {
+  create?: Prisma.XOR<Prisma.ClientCreateWithoutManualEntriesInput, Prisma.ClientUncheckedCreateWithoutManualEntriesInput>
+  connectOrCreate?: Prisma.ClientCreateOrConnectWithoutManualEntriesInput
+  connect?: Prisma.ClientWhereUniqueInput
+}
+
+export type ClientUpdateOneRequiredWithoutManualEntriesNestedInput = {
+  create?: Prisma.XOR<Prisma.ClientCreateWithoutManualEntriesInput, Prisma.ClientUncheckedCreateWithoutManualEntriesInput>
+  connectOrCreate?: Prisma.ClientCreateOrConnectWithoutManualEntriesInput
+  upsert?: Prisma.ClientUpsertWithoutManualEntriesInput
+  connect?: Prisma.ClientWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ClientUpdateToOneWithWhereWithoutManualEntriesInput, Prisma.ClientUpdateWithoutManualEntriesInput>, Prisma.ClientUncheckedUpdateWithoutManualEntriesInput>
+}
+
 export type ClientCreateWithoutCompanyInput = {
   id?: string
   name: string
@@ -816,6 +901,7 @@ export type ClientCreateWithoutCompanyInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -826,6 +912,9 @@ export type ClientCreateWithoutCompanyInput = {
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutCompanyInput = {
@@ -839,6 +928,7 @@ export type ClientUncheckedCreateWithoutCompanyInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -849,6 +939,9 @@ export type ClientUncheckedCreateWithoutCompanyInput = {
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutCompanyInput = {
@@ -892,6 +985,7 @@ export type ClientScalarWhereInput = {
   companyId?: Prisma.StringFilter<"Client"> | string
   isSelfEntity?: Prisma.BoolFilter<"Client"> | boolean
   assujettiTVA?: Prisma.BoolFilter<"Client"> | boolean
+  excludeManualEntries?: Prisma.BoolFilter<"Client"> | boolean
   createdById?: Prisma.StringFilter<"Client"> | string
   modifiedById?: Prisma.StringNullableFilter<"Client"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Client"> | Date | string
@@ -909,6 +1003,7 @@ export type ClientCreateWithoutCreatedByInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -919,6 +1014,9 @@ export type ClientCreateWithoutCreatedByInput = {
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutCreatedByInput = {
@@ -933,6 +1031,7 @@ export type ClientUncheckedCreateWithoutCreatedByInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   modifiedById?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -942,6 +1041,9 @@ export type ClientUncheckedCreateWithoutCreatedByInput = {
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutCreatedByInput = {
@@ -965,6 +1067,7 @@ export type ClientCreateWithoutModifiedByInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -975,6 +1078,9 @@ export type ClientCreateWithoutModifiedByInput = {
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutModifiedByInput = {
@@ -989,6 +1095,7 @@ export type ClientUncheckedCreateWithoutModifiedByInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -998,6 +1105,9 @@ export type ClientUncheckedCreateWithoutModifiedByInput = {
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutModifiedByInput = {
@@ -1053,6 +1163,7 @@ export type ClientCreateWithoutAssignmentsInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   company: Prisma.CompanyCreateNestedOneWithoutClientsInput
@@ -1063,6 +1174,9 @@ export type ClientCreateWithoutAssignmentsInput = {
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutAssignmentsInput = {
@@ -1077,6 +1191,7 @@ export type ClientUncheckedCreateWithoutAssignmentsInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -1086,6 +1201,9 @@ export type ClientUncheckedCreateWithoutAssignmentsInput = {
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutAssignmentsInput = {
@@ -1115,6 +1233,7 @@ export type ClientUpdateWithoutAssignmentsInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   company?: Prisma.CompanyUpdateOneRequiredWithoutClientsNestedInput
@@ -1125,6 +1244,9 @@ export type ClientUpdateWithoutAssignmentsInput = {
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutAssignmentsInput = {
@@ -1139,6 +1261,7 @@ export type ClientUncheckedUpdateWithoutAssignmentsInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1148,6 +1271,133 @@ export type ClientUncheckedUpdateWithoutAssignmentsInput = {
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
+}
+
+export type ClientCreateWithoutMemberReportingAccessInput = {
+  id?: string
+  name: string
+  denomination?: string | null
+  description?: string | null
+  companyType: $Enums.CompanyType
+  email: string
+  phone?: string | null
+  website?: string | null
+  isSelfEntity?: boolean
+  assujettiTVA?: boolean
+  excludeManualEntries?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
+  company: Prisma.CompanyCreateNestedOneWithoutClientsInput
+  createdBy: Prisma.UserCreateNestedOneWithoutCreatedClientsInput
+  modifiedBy?: Prisma.UserCreateNestedOneWithoutModifiedClientsInput
+  comptableFiles?: Prisma.ComptableFileCreateNestedManyWithoutClientInput
+  comptablePeriods?: Prisma.ComptablePeriodCreateNestedManyWithoutClientInput
+  folders?: Prisma.FolderCreateNestedManyWithoutClientInput
+  normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
+  socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+}
+
+export type ClientUncheckedCreateWithoutMemberReportingAccessInput = {
+  id?: string
+  name: string
+  denomination?: string | null
+  description?: string | null
+  companyType: $Enums.CompanyType
+  email: string
+  phone?: string | null
+  website?: string | null
+  companyId: string
+  isSelfEntity?: boolean
+  assujettiTVA?: boolean
+  excludeManualEntries?: boolean
+  createdById: string
+  modifiedById?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  assignments?: Prisma.ClientAssignmentUncheckedCreateNestedManyWithoutClientInput
+  comptableFiles?: Prisma.ComptableFileUncheckedCreateNestedManyWithoutClientInput
+  comptablePeriods?: Prisma.ComptablePeriodUncheckedCreateNestedManyWithoutClientInput
+  folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
+  normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
+  socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+}
+
+export type ClientCreateOrConnectWithoutMemberReportingAccessInput = {
+  where: Prisma.ClientWhereUniqueInput
+  create: Prisma.XOR<Prisma.ClientCreateWithoutMemberReportingAccessInput, Prisma.ClientUncheckedCreateWithoutMemberReportingAccessInput>
+}
+
+export type ClientUpsertWithoutMemberReportingAccessInput = {
+  update: Prisma.XOR<Prisma.ClientUpdateWithoutMemberReportingAccessInput, Prisma.ClientUncheckedUpdateWithoutMemberReportingAccessInput>
+  create: Prisma.XOR<Prisma.ClientCreateWithoutMemberReportingAccessInput, Prisma.ClientUncheckedCreateWithoutMemberReportingAccessInput>
+  where?: Prisma.ClientWhereInput
+}
+
+export type ClientUpdateToOneWithWhereWithoutMemberReportingAccessInput = {
+  where?: Prisma.ClientWhereInput
+  data: Prisma.XOR<Prisma.ClientUpdateWithoutMemberReportingAccessInput, Prisma.ClientUncheckedUpdateWithoutMemberReportingAccessInput>
+}
+
+export type ClientUpdateWithoutMemberReportingAccessInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  denomination?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyType?: Prisma.EnumCompanyTypeFieldUpdateOperationsInput | $Enums.CompanyType
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
+  company?: Prisma.CompanyUpdateOneRequiredWithoutClientsNestedInput
+  createdBy?: Prisma.UserUpdateOneRequiredWithoutCreatedClientsNestedInput
+  modifiedBy?: Prisma.UserUpdateOneWithoutModifiedClientsNestedInput
+  comptableFiles?: Prisma.ComptableFileUpdateManyWithoutClientNestedInput
+  comptablePeriods?: Prisma.ComptablePeriodUpdateManyWithoutClientNestedInput
+  folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
+  normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
+  socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+}
+
+export type ClientUncheckedUpdateWithoutMemberReportingAccessInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  denomination?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyType?: Prisma.EnumCompanyTypeFieldUpdateOperationsInput | $Enums.CompanyType
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyId?: Prisma.StringFieldUpdateOperationsInput | string
+  isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  assignments?: Prisma.ClientAssignmentUncheckedUpdateManyWithoutClientNestedInput
+  comptableFiles?: Prisma.ComptableFileUncheckedUpdateManyWithoutClientNestedInput
+  comptablePeriods?: Prisma.ComptablePeriodUncheckedUpdateManyWithoutClientNestedInput
+  folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
+  normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
+  socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientCreateWithoutFoldersInput = {
@@ -1161,6 +1411,7 @@ export type ClientCreateWithoutFoldersInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -1171,6 +1422,9 @@ export type ClientCreateWithoutFoldersInput = {
   comptablePeriods?: Prisma.ComptablePeriodCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutFoldersInput = {
@@ -1185,6 +1439,7 @@ export type ClientUncheckedCreateWithoutFoldersInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -1194,6 +1449,9 @@ export type ClientUncheckedCreateWithoutFoldersInput = {
   comptablePeriods?: Prisma.ComptablePeriodUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutFoldersInput = {
@@ -1223,6 +1481,7 @@ export type ClientUpdateWithoutFoldersInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1233,6 +1492,9 @@ export type ClientUpdateWithoutFoldersInput = {
   comptablePeriods?: Prisma.ComptablePeriodUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutFoldersInput = {
@@ -1247,6 +1509,7 @@ export type ClientUncheckedUpdateWithoutFoldersInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1256,6 +1519,9 @@ export type ClientUncheckedUpdateWithoutFoldersInput = {
   comptablePeriods?: Prisma.ComptablePeriodUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientCreateWithoutSocialNetworksInput = {
@@ -1269,6 +1535,7 @@ export type ClientCreateWithoutSocialNetworksInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -1279,6 +1546,9 @@ export type ClientCreateWithoutSocialNetworksInput = {
   comptablePeriods?: Prisma.ComptablePeriodCreateNestedManyWithoutClientInput
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutSocialNetworksInput = {
@@ -1293,6 +1563,7 @@ export type ClientUncheckedCreateWithoutSocialNetworksInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -1302,6 +1573,9 @@ export type ClientUncheckedCreateWithoutSocialNetworksInput = {
   comptablePeriods?: Prisma.ComptablePeriodUncheckedCreateNestedManyWithoutClientInput
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutSocialNetworksInput = {
@@ -1331,6 +1605,7 @@ export type ClientUpdateWithoutSocialNetworksInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1341,6 +1616,9 @@ export type ClientUpdateWithoutSocialNetworksInput = {
   comptablePeriods?: Prisma.ComptablePeriodUpdateManyWithoutClientNestedInput
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutSocialNetworksInput = {
@@ -1355,6 +1633,7 @@ export type ClientUncheckedUpdateWithoutSocialNetworksInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1364,6 +1643,9 @@ export type ClientUncheckedUpdateWithoutSocialNetworksInput = {
   comptablePeriods?: Prisma.ComptablePeriodUncheckedUpdateManyWithoutClientNestedInput
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientCreateWithoutNormalFilesInput = {
@@ -1377,6 +1659,7 @@ export type ClientCreateWithoutNormalFilesInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -1387,6 +1670,9 @@ export type ClientCreateWithoutNormalFilesInput = {
   comptablePeriods?: Prisma.ComptablePeriodCreateNestedManyWithoutClientInput
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutNormalFilesInput = {
@@ -1401,6 +1687,7 @@ export type ClientUncheckedCreateWithoutNormalFilesInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -1410,6 +1697,9 @@ export type ClientUncheckedCreateWithoutNormalFilesInput = {
   comptablePeriods?: Prisma.ComptablePeriodUncheckedCreateNestedManyWithoutClientInput
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutNormalFilesInput = {
@@ -1439,6 +1729,7 @@ export type ClientUpdateWithoutNormalFilesInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1449,6 +1740,9 @@ export type ClientUpdateWithoutNormalFilesInput = {
   comptablePeriods?: Prisma.ComptablePeriodUpdateManyWithoutClientNestedInput
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutNormalFilesInput = {
@@ -1463,6 +1757,7 @@ export type ClientUncheckedUpdateWithoutNormalFilesInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1472,6 +1767,9 @@ export type ClientUncheckedUpdateWithoutNormalFilesInput = {
   comptablePeriods?: Prisma.ComptablePeriodUncheckedUpdateManyWithoutClientNestedInput
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientCreateWithoutComptableFilesInput = {
@@ -1485,6 +1783,7 @@ export type ClientCreateWithoutComptableFilesInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -1495,6 +1794,9 @@ export type ClientCreateWithoutComptableFilesInput = {
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutComptableFilesInput = {
@@ -1509,6 +1811,7 @@ export type ClientUncheckedCreateWithoutComptableFilesInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -1518,6 +1821,9 @@ export type ClientUncheckedCreateWithoutComptableFilesInput = {
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutComptableFilesInput = {
@@ -1547,6 +1853,7 @@ export type ClientUpdateWithoutComptableFilesInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1557,6 +1864,9 @@ export type ClientUpdateWithoutComptableFilesInput = {
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutComptableFilesInput = {
@@ -1571,6 +1881,7 @@ export type ClientUncheckedUpdateWithoutComptableFilesInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1580,6 +1891,133 @@ export type ClientUncheckedUpdateWithoutComptableFilesInput = {
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
+}
+
+export type ClientCreateWithoutDimensionUpdatesInput = {
+  id?: string
+  name: string
+  denomination?: string | null
+  description?: string | null
+  companyType: $Enums.CompanyType
+  email: string
+  phone?: string | null
+  website?: string | null
+  isSelfEntity?: boolean
+  assujettiTVA?: boolean
+  excludeManualEntries?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
+  company: Prisma.CompanyCreateNestedOneWithoutClientsInput
+  createdBy: Prisma.UserCreateNestedOneWithoutCreatedClientsInput
+  modifiedBy?: Prisma.UserCreateNestedOneWithoutModifiedClientsInput
+  comptableFiles?: Prisma.ComptableFileCreateNestedManyWithoutClientInput
+  comptablePeriods?: Prisma.ComptablePeriodCreateNestedManyWithoutClientInput
+  folders?: Prisma.FolderCreateNestedManyWithoutClientInput
+  normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
+  socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
+}
+
+export type ClientUncheckedCreateWithoutDimensionUpdatesInput = {
+  id?: string
+  name: string
+  denomination?: string | null
+  description?: string | null
+  companyType: $Enums.CompanyType
+  email: string
+  phone?: string | null
+  website?: string | null
+  companyId: string
+  isSelfEntity?: boolean
+  assujettiTVA?: boolean
+  excludeManualEntries?: boolean
+  createdById: string
+  modifiedById?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  assignments?: Prisma.ClientAssignmentUncheckedCreateNestedManyWithoutClientInput
+  comptableFiles?: Prisma.ComptableFileUncheckedCreateNestedManyWithoutClientInput
+  comptablePeriods?: Prisma.ComptablePeriodUncheckedCreateNestedManyWithoutClientInput
+  folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
+  normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
+  socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
+}
+
+export type ClientCreateOrConnectWithoutDimensionUpdatesInput = {
+  where: Prisma.ClientWhereUniqueInput
+  create: Prisma.XOR<Prisma.ClientCreateWithoutDimensionUpdatesInput, Prisma.ClientUncheckedCreateWithoutDimensionUpdatesInput>
+}
+
+export type ClientUpsertWithoutDimensionUpdatesInput = {
+  update: Prisma.XOR<Prisma.ClientUpdateWithoutDimensionUpdatesInput, Prisma.ClientUncheckedUpdateWithoutDimensionUpdatesInput>
+  create: Prisma.XOR<Prisma.ClientCreateWithoutDimensionUpdatesInput, Prisma.ClientUncheckedCreateWithoutDimensionUpdatesInput>
+  where?: Prisma.ClientWhereInput
+}
+
+export type ClientUpdateToOneWithWhereWithoutDimensionUpdatesInput = {
+  where?: Prisma.ClientWhereInput
+  data: Prisma.XOR<Prisma.ClientUpdateWithoutDimensionUpdatesInput, Prisma.ClientUncheckedUpdateWithoutDimensionUpdatesInput>
+}
+
+export type ClientUpdateWithoutDimensionUpdatesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  denomination?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyType?: Prisma.EnumCompanyTypeFieldUpdateOperationsInput | $Enums.CompanyType
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
+  company?: Prisma.CompanyUpdateOneRequiredWithoutClientsNestedInput
+  createdBy?: Prisma.UserUpdateOneRequiredWithoutCreatedClientsNestedInput
+  modifiedBy?: Prisma.UserUpdateOneWithoutModifiedClientsNestedInput
+  comptableFiles?: Prisma.ComptableFileUpdateManyWithoutClientNestedInput
+  comptablePeriods?: Prisma.ComptablePeriodUpdateManyWithoutClientNestedInput
+  folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
+  normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
+  socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
+}
+
+export type ClientUncheckedUpdateWithoutDimensionUpdatesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  denomination?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyType?: Prisma.EnumCompanyTypeFieldUpdateOperationsInput | $Enums.CompanyType
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyId?: Prisma.StringFieldUpdateOperationsInput | string
+  isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  assignments?: Prisma.ClientAssignmentUncheckedUpdateManyWithoutClientNestedInput
+  comptableFiles?: Prisma.ComptableFileUncheckedUpdateManyWithoutClientNestedInput
+  comptablePeriods?: Prisma.ComptablePeriodUncheckedUpdateManyWithoutClientNestedInput
+  folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
+  normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
+  socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientCreateWithoutComptablePeriodsInput = {
@@ -1593,6 +2031,7 @@ export type ClientCreateWithoutComptablePeriodsInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdAt?: Date | string
   updatedAt?: Date | string
   assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
@@ -1603,6 +2042,9 @@ export type ClientCreateWithoutComptablePeriodsInput = {
   folders?: Prisma.FolderCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
 }
 
 export type ClientUncheckedCreateWithoutComptablePeriodsInput = {
@@ -1617,6 +2059,7 @@ export type ClientUncheckedCreateWithoutComptablePeriodsInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -1626,6 +2069,9 @@ export type ClientUncheckedCreateWithoutComptablePeriodsInput = {
   folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
   normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
   socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
 }
 
 export type ClientCreateOrConnectWithoutComptablePeriodsInput = {
@@ -1655,6 +2101,7 @@ export type ClientUpdateWithoutComptablePeriodsInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1665,6 +2112,9 @@ export type ClientUpdateWithoutComptablePeriodsInput = {
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutComptablePeriodsInput = {
@@ -1679,6 +2129,7 @@ export type ClientUncheckedUpdateWithoutComptablePeriodsInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1688,6 +2139,133 @@ export type ClientUncheckedUpdateWithoutComptablePeriodsInput = {
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
+}
+
+export type ClientCreateWithoutManualEntriesInput = {
+  id?: string
+  name: string
+  denomination?: string | null
+  description?: string | null
+  companyType: $Enums.CompanyType
+  email: string
+  phone?: string | null
+  website?: string | null
+  isSelfEntity?: boolean
+  assujettiTVA?: boolean
+  excludeManualEntries?: boolean
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  assignments?: Prisma.ClientAssignmentCreateNestedManyWithoutClientInput
+  company: Prisma.CompanyCreateNestedOneWithoutClientsInput
+  createdBy: Prisma.UserCreateNestedOneWithoutCreatedClientsInput
+  modifiedBy?: Prisma.UserCreateNestedOneWithoutModifiedClientsInput
+  comptableFiles?: Prisma.ComptableFileCreateNestedManyWithoutClientInput
+  comptablePeriods?: Prisma.ComptablePeriodCreateNestedManyWithoutClientInput
+  folders?: Prisma.FolderCreateNestedManyWithoutClientInput
+  normalFiles?: Prisma.NormalFileCreateNestedManyWithoutClientInput
+  socialNetworks?: Prisma.SocialNetworkCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessCreateNestedManyWithoutClientInput
+}
+
+export type ClientUncheckedCreateWithoutManualEntriesInput = {
+  id?: string
+  name: string
+  denomination?: string | null
+  description?: string | null
+  companyType: $Enums.CompanyType
+  email: string
+  phone?: string | null
+  website?: string | null
+  companyId: string
+  isSelfEntity?: boolean
+  assujettiTVA?: boolean
+  excludeManualEntries?: boolean
+  createdById: string
+  modifiedById?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  assignments?: Prisma.ClientAssignmentUncheckedCreateNestedManyWithoutClientInput
+  comptableFiles?: Prisma.ComptableFileUncheckedCreateNestedManyWithoutClientInput
+  comptablePeriods?: Prisma.ComptablePeriodUncheckedCreateNestedManyWithoutClientInput
+  folders?: Prisma.FolderUncheckedCreateNestedManyWithoutClientInput
+  normalFiles?: Prisma.NormalFileUncheckedCreateNestedManyWithoutClientInput
+  socialNetworks?: Prisma.SocialNetworkUncheckedCreateNestedManyWithoutClientInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedCreateNestedManyWithoutClientInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedCreateNestedManyWithoutClientInput
+}
+
+export type ClientCreateOrConnectWithoutManualEntriesInput = {
+  where: Prisma.ClientWhereUniqueInput
+  create: Prisma.XOR<Prisma.ClientCreateWithoutManualEntriesInput, Prisma.ClientUncheckedCreateWithoutManualEntriesInput>
+}
+
+export type ClientUpsertWithoutManualEntriesInput = {
+  update: Prisma.XOR<Prisma.ClientUpdateWithoutManualEntriesInput, Prisma.ClientUncheckedUpdateWithoutManualEntriesInput>
+  create: Prisma.XOR<Prisma.ClientCreateWithoutManualEntriesInput, Prisma.ClientUncheckedCreateWithoutManualEntriesInput>
+  where?: Prisma.ClientWhereInput
+}
+
+export type ClientUpdateToOneWithWhereWithoutManualEntriesInput = {
+  where?: Prisma.ClientWhereInput
+  data: Prisma.XOR<Prisma.ClientUpdateWithoutManualEntriesInput, Prisma.ClientUncheckedUpdateWithoutManualEntriesInput>
+}
+
+export type ClientUpdateWithoutManualEntriesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  denomination?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyType?: Prisma.EnumCompanyTypeFieldUpdateOperationsInput | $Enums.CompanyType
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
+  company?: Prisma.CompanyUpdateOneRequiredWithoutClientsNestedInput
+  createdBy?: Prisma.UserUpdateOneRequiredWithoutCreatedClientsNestedInput
+  modifiedBy?: Prisma.UserUpdateOneWithoutModifiedClientsNestedInput
+  comptableFiles?: Prisma.ComptableFileUpdateManyWithoutClientNestedInput
+  comptablePeriods?: Prisma.ComptablePeriodUpdateManyWithoutClientNestedInput
+  folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
+  normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
+  socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
+}
+
+export type ClientUncheckedUpdateWithoutManualEntriesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  denomination?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyType?: Prisma.EnumCompanyTypeFieldUpdateOperationsInput | $Enums.CompanyType
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  companyId?: Prisma.StringFieldUpdateOperationsInput | string
+  isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  createdById?: Prisma.StringFieldUpdateOperationsInput | string
+  modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  assignments?: Prisma.ClientAssignmentUncheckedUpdateManyWithoutClientNestedInput
+  comptableFiles?: Prisma.ComptableFileUncheckedUpdateManyWithoutClientNestedInput
+  comptablePeriods?: Prisma.ComptablePeriodUncheckedUpdateManyWithoutClientNestedInput
+  folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
+  normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
+  socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientCreateManyCompanyInput = {
@@ -1701,6 +2279,7 @@ export type ClientCreateManyCompanyInput = {
   website?: string | null
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   modifiedById?: string | null
   createdAt?: Date | string
@@ -1718,6 +2297,7 @@ export type ClientUpdateWithoutCompanyInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1728,6 +2308,9 @@ export type ClientUpdateWithoutCompanyInput = {
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutCompanyInput = {
@@ -1741,6 +2324,7 @@ export type ClientUncheckedUpdateWithoutCompanyInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1751,6 +2335,9 @@ export type ClientUncheckedUpdateWithoutCompanyInput = {
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateManyWithoutCompanyInput = {
@@ -1764,6 +2351,7 @@ export type ClientUncheckedUpdateManyWithoutCompanyInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1782,6 +2370,7 @@ export type ClientCreateManyCreatedByInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   modifiedById?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -1799,6 +2388,7 @@ export type ClientCreateManyModifiedByInput = {
   companyId: string
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById: string
   createdAt?: Date | string
   updatedAt?: Date | string
@@ -1815,6 +2405,7 @@ export type ClientUpdateWithoutCreatedByInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1825,6 +2416,9 @@ export type ClientUpdateWithoutCreatedByInput = {
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutCreatedByInput = {
@@ -1839,6 +2433,7 @@ export type ClientUncheckedUpdateWithoutCreatedByInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1848,6 +2443,9 @@ export type ClientUncheckedUpdateWithoutCreatedByInput = {
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateManyWithoutCreatedByInput = {
@@ -1862,6 +2460,7 @@ export type ClientUncheckedUpdateManyWithoutCreatedByInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   modifiedById?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1878,6 +2477,7 @@ export type ClientUpdateWithoutModifiedByInput = {
   website?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assignments?: Prisma.ClientAssignmentUpdateManyWithoutClientNestedInput
@@ -1888,6 +2488,9 @@ export type ClientUpdateWithoutModifiedByInput = {
   folders?: Prisma.FolderUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateWithoutModifiedByInput = {
@@ -1902,6 +2505,7 @@ export type ClientUncheckedUpdateWithoutModifiedByInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1911,6 +2515,9 @@ export type ClientUncheckedUpdateWithoutModifiedByInput = {
   folders?: Prisma.FolderUncheckedUpdateManyWithoutClientNestedInput
   normalFiles?: Prisma.NormalFileUncheckedUpdateManyWithoutClientNestedInput
   socialNetworks?: Prisma.SocialNetworkUncheckedUpdateManyWithoutClientNestedInput
+  manualEntries?: Prisma.ManualLedgerEntryUncheckedUpdateManyWithoutClientNestedInput
+  dimensionUpdates?: Prisma.DimensionUpdateUncheckedUpdateManyWithoutClientNestedInput
+  memberReportingAccess?: Prisma.MemberReportingAccessUncheckedUpdateManyWithoutClientNestedInput
 }
 
 export type ClientUncheckedUpdateManyWithoutModifiedByInput = {
@@ -1925,6 +2532,7 @@ export type ClientUncheckedUpdateManyWithoutModifiedByInput = {
   companyId?: Prisma.StringFieldUpdateOperationsInput | string
   isSelfEntity?: Prisma.BoolFieldUpdateOperationsInput | boolean
   assujettiTVA?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  excludeManualEntries?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdById?: Prisma.StringFieldUpdateOperationsInput | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -1942,6 +2550,9 @@ export type ClientCountOutputType = {
   folders: number
   normalFiles: number
   socialNetworks: number
+  manualEntries: number
+  dimensionUpdates: number
+  memberReportingAccess: number
 }
 
 export type ClientCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1951,6 +2562,9 @@ export type ClientCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions
   folders?: boolean | ClientCountOutputTypeCountFoldersArgs
   normalFiles?: boolean | ClientCountOutputTypeCountNormalFilesArgs
   socialNetworks?: boolean | ClientCountOutputTypeCountSocialNetworksArgs
+  manualEntries?: boolean | ClientCountOutputTypeCountManualEntriesArgs
+  dimensionUpdates?: boolean | ClientCountOutputTypeCountDimensionUpdatesArgs
+  memberReportingAccess?: boolean | ClientCountOutputTypeCountMemberReportingAccessArgs
 }
 
 /**
@@ -2005,6 +2619,27 @@ export type ClientCountOutputTypeCountSocialNetworksArgs<ExtArgs extends runtime
   where?: Prisma.SocialNetworkWhereInput
 }
 
+/**
+ * ClientCountOutputType without action
+ */
+export type ClientCountOutputTypeCountManualEntriesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ManualLedgerEntryWhereInput
+}
+
+/**
+ * ClientCountOutputType without action
+ */
+export type ClientCountOutputTypeCountDimensionUpdatesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.DimensionUpdateWhereInput
+}
+
+/**
+ * ClientCountOutputType without action
+ */
+export type ClientCountOutputTypeCountMemberReportingAccessArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.MemberReportingAccessWhereInput
+}
+
 
 export type ClientSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -2018,6 +2653,7 @@ export type ClientSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   companyId?: boolean
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById?: boolean
   modifiedById?: boolean
   createdAt?: boolean
@@ -2031,6 +2667,9 @@ export type ClientSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   folders?: boolean | Prisma.Client$foldersArgs<ExtArgs>
   normalFiles?: boolean | Prisma.Client$normalFilesArgs<ExtArgs>
   socialNetworks?: boolean | Prisma.Client$socialNetworksArgs<ExtArgs>
+  manualEntries?: boolean | Prisma.Client$manualEntriesArgs<ExtArgs>
+  dimensionUpdates?: boolean | Prisma.Client$dimensionUpdatesArgs<ExtArgs>
+  memberReportingAccess?: boolean | Prisma.Client$memberReportingAccessArgs<ExtArgs>
   _count?: boolean | Prisma.ClientCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["client"]>
 
@@ -2046,6 +2685,7 @@ export type ClientSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extens
   companyId?: boolean
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById?: boolean
   modifiedById?: boolean
   createdAt?: boolean
@@ -2067,6 +2707,7 @@ export type ClientSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extens
   companyId?: boolean
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById?: boolean
   modifiedById?: boolean
   createdAt?: boolean
@@ -2088,13 +2729,14 @@ export type ClientSelectScalar = {
   companyId?: boolean
   isSelfEntity?: boolean
   assujettiTVA?: boolean
+  excludeManualEntries?: boolean
   createdById?: boolean
   modifiedById?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type ClientOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "denomination" | "description" | "companyType" | "email" | "phone" | "website" | "companyId" | "isSelfEntity" | "assujettiTVA" | "createdById" | "modifiedById" | "createdAt" | "updatedAt", ExtArgs["result"]["client"]>
+export type ClientOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "denomination" | "description" | "companyType" | "email" | "phone" | "website" | "companyId" | "isSelfEntity" | "assujettiTVA" | "excludeManualEntries" | "createdById" | "modifiedById" | "createdAt" | "updatedAt", ExtArgs["result"]["client"]>
 export type ClientInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   assignments?: boolean | Prisma.Client$assignmentsArgs<ExtArgs>
   company?: boolean | Prisma.CompanyDefaultArgs<ExtArgs>
@@ -2105,6 +2747,9 @@ export type ClientInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   folders?: boolean | Prisma.Client$foldersArgs<ExtArgs>
   normalFiles?: boolean | Prisma.Client$normalFilesArgs<ExtArgs>
   socialNetworks?: boolean | Prisma.Client$socialNetworksArgs<ExtArgs>
+  manualEntries?: boolean | Prisma.Client$manualEntriesArgs<ExtArgs>
+  dimensionUpdates?: boolean | Prisma.Client$dimensionUpdatesArgs<ExtArgs>
+  memberReportingAccess?: boolean | Prisma.Client$memberReportingAccessArgs<ExtArgs>
   _count?: boolean | Prisma.ClientCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type ClientIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2130,6 +2775,9 @@ export type $ClientPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
     folders: Prisma.$FolderPayload<ExtArgs>[]
     normalFiles: Prisma.$NormalFilePayload<ExtArgs>[]
     socialNetworks: Prisma.$SocialNetworkPayload<ExtArgs>[]
+    manualEntries: Prisma.$ManualLedgerEntryPayload<ExtArgs>[]
+    dimensionUpdates: Prisma.$DimensionUpdatePayload<ExtArgs>[]
+    memberReportingAccess: Prisma.$MemberReportingAccessPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -2143,6 +2791,7 @@ export type $ClientPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs
     companyId: string
     isSelfEntity: boolean
     assujettiTVA: boolean
+    excludeManualEntries: boolean
     createdById: string
     modifiedById: string | null
     createdAt: Date
@@ -2550,6 +3199,9 @@ export interface Prisma__ClientClient<T, Null = never, ExtArgs extends runtime.T
   folders<T extends Prisma.Client$foldersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Client$foldersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FolderPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   normalFiles<T extends Prisma.Client$normalFilesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Client$normalFilesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$NormalFilePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   socialNetworks<T extends Prisma.Client$socialNetworksArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Client$socialNetworksArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SocialNetworkPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  manualEntries<T extends Prisma.Client$manualEntriesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Client$manualEntriesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ManualLedgerEntryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  dimensionUpdates<T extends Prisma.Client$dimensionUpdatesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Client$dimensionUpdatesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$DimensionUpdatePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  memberReportingAccess<T extends Prisma.Client$memberReportingAccessArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Client$memberReportingAccessArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MemberReportingAccessPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2590,6 +3242,7 @@ export interface ClientFieldRefs {
   readonly companyId: Prisma.FieldRef<"Client", 'String'>
   readonly isSelfEntity: Prisma.FieldRef<"Client", 'Boolean'>
   readonly assujettiTVA: Prisma.FieldRef<"Client", 'Boolean'>
+  readonly excludeManualEntries: Prisma.FieldRef<"Client", 'Boolean'>
   readonly createdById: Prisma.FieldRef<"Client", 'String'>
   readonly modifiedById: Prisma.FieldRef<"Client", 'String'>
   readonly createdAt: Prisma.FieldRef<"Client", 'DateTime'>
@@ -3150,6 +3803,78 @@ export type Client$socialNetworksArgs<ExtArgs extends runtime.Types.Extensions.I
   take?: number
   skip?: number
   distinct?: Prisma.SocialNetworkScalarFieldEnum | Prisma.SocialNetworkScalarFieldEnum[]
+}
+
+/**
+ * Client.manualEntries
+ */
+export type Client$manualEntriesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ManualLedgerEntry
+   */
+  select?: Prisma.ManualLedgerEntrySelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ManualLedgerEntry
+   */
+  omit?: Prisma.ManualLedgerEntryOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ManualLedgerEntryInclude<ExtArgs> | null
+  where?: Prisma.ManualLedgerEntryWhereInput
+  orderBy?: Prisma.ManualLedgerEntryOrderByWithRelationInput | Prisma.ManualLedgerEntryOrderByWithRelationInput[]
+  cursor?: Prisma.ManualLedgerEntryWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ManualLedgerEntryScalarFieldEnum | Prisma.ManualLedgerEntryScalarFieldEnum[]
+}
+
+/**
+ * Client.dimensionUpdates
+ */
+export type Client$dimensionUpdatesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the DimensionUpdate
+   */
+  select?: Prisma.DimensionUpdateSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the DimensionUpdate
+   */
+  omit?: Prisma.DimensionUpdateOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.DimensionUpdateInclude<ExtArgs> | null
+  where?: Prisma.DimensionUpdateWhereInput
+  orderBy?: Prisma.DimensionUpdateOrderByWithRelationInput | Prisma.DimensionUpdateOrderByWithRelationInput[]
+  cursor?: Prisma.DimensionUpdateWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.DimensionUpdateScalarFieldEnum | Prisma.DimensionUpdateScalarFieldEnum[]
+}
+
+/**
+ * Client.memberReportingAccess
+ */
+export type Client$memberReportingAccessArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the MemberReportingAccess
+   */
+  select?: Prisma.MemberReportingAccessSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the MemberReportingAccess
+   */
+  omit?: Prisma.MemberReportingAccessOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.MemberReportingAccessInclude<ExtArgs> | null
+  where?: Prisma.MemberReportingAccessWhereInput
+  orderBy?: Prisma.MemberReportingAccessOrderByWithRelationInput | Prisma.MemberReportingAccessOrderByWithRelationInput[]
+  cursor?: Prisma.MemberReportingAccessWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.MemberReportingAccessScalarFieldEnum | Prisma.MemberReportingAccessScalarFieldEnum[]
 }
 
 /**

@@ -3,6 +3,17 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { createClient as createClickhouseClient } from "@clickhouse/client";
 import { prisma } from "@/lib/prisma";
+import { accesReporting } from "@/lib/reporting/acces";
+import { filtrerReponse, CHAMPS_RECOUVREMENT } from "@/lib/reporting/champs-proteges";
+import { manualBatchIdsForYears } from "@/lib/clickhouse/manual-sync";
+import {
+  creancesTTCSql,
+  encaissementsTTCSql,
+  perimetreCreancesSql,
+} from "@/lib/reporting/creances";
+import { bilanRefExpr } from "@/lib/clickhouse/schema";
+import { journauxTresorerie } from "@/lib/clickhouse/plan-comptable";
+import { YM_SQL, moisCouverts } from "@/lib/reporting/periode";
 
 const clickhouseClient = createClickhouseClient({
   url: process.env.CLICKHOUSE_HOST || "http://localhost:8123",
@@ -63,9 +74,13 @@ function getYearToDateMonths(
   return months;
 }
 
+// Créances Clients TTC  = solde des comptes BI hors 418/419, hors journaux de trésorerie
+// Encaissements Clients TTC = solde des mêmes comptes, journaux de trésorerie uniquement
 async function recupererRecouvrementParYearMonth(
   dbName: string,
   batchIds: string[],
+  refExpr: string,
+  journaux: string[],
 ): Promise<Map<string, { caTTCTotal: number; caEncaisseTTC: number }>> {
   const result = new Map<
     string,
@@ -76,16 +91,18 @@ async function recupererRecouvrementParYearMonth(
   const data = await clickhouseClient.query({
     query: `
       SELECT
-        substring(date_transaction, 7, 4) as year,
-        substring(date_transaction, 4, 2) as month,
-        sum(CASE WHEN startsWith(compte, '41') AND NOT startsWith(compte, '418') AND NOT startsWith(compte, '419') THEN debit ELSE 0 END) as ca_ttc_total,
-        sum(CASE WHEN startsWith(compte, '41') AND NOT startsWith(compte, '418') AND NOT startsWith(compte, '419') THEN credit ELSE 0 END) as ca_encaisse_ttc
+        -- Année et mois comptables : un à-nouveau daté du 31/12 précédent
+        -- compte en janvier (solde d'ouverture), pas en décembre N-1.
+        substring(${YM_SQL}, 1, 4) as year,
+        substring(${YM_SQL}, 5, 2) as month,
+        ${creancesTTCSql(refExpr)} as ca_ttc_total,
+        ${encaissementsTTCSql(refExpr)} as ca_encaisse_ttc
       FROM ${dbName}.grand_livre
       WHERE batch_id IN ({batchIds:Array(String)})
       GROUP BY year, month
       ORDER BY year, month
     `,
-    query_params: { batchIds },
+    query_params: { batchIds, journauxTresorerie: journaux },
     format: "JSONEachRow",
   });
 
@@ -109,7 +126,8 @@ async function recupererRecouvrementParYearMonth(
 
 // ============================================================================
 // TOP 10 CRÉANCES - Clients avec les créances les plus élevées
-// Créance = Créances Clients TTC (débit 41* hors 418/419) - Encaissements Clients TTC (crédit 41* hors 418/419)
+// Créance = Créances Clients TTC − Encaissements Clients TTC, sur le
+// périmètre des créances (BI hors 418/419), définitions de creances.ts.
 // Le filtre période est défini par (startYear, startMonth) → (endYear, endMonth).
 // ============================================================================
 
@@ -125,6 +143,8 @@ interface TopCreance {
 async function recupererTop10Creances(
   dbName: string,
   batchIds: string[],
+  refExpr: string,
+  journaux: string[],
   endYear?: number,
   endMonth?: number,
   startYear?: number,
@@ -134,10 +154,10 @@ async function recupererTop10Creances(
 
   // Filtre période borné par (startYear, startMonth) → (endYear, endMonth).
   // Si startYear/startMonth absent, on prend Janvier de l'année de fin (YTD).
-  // date_transaction format: DD/MM/YYYY → year=substr(7,4), month=substr(4,2),
-  // donc on compare sur la concat YYYYMM (= substr(7,4) || substr(4,2)).
+  // Comparaison sur la période comptable AAAAMM (YM_SQL : à-nouveau du 31/12
+  // précédent en janvier).
   let periodFilter = "";
-  const queryParams: Record<string, unknown> = { batchIds };
+  const queryParams: Record<string, unknown> = { batchIds, journauxTresorerie: journaux };
 
   if (endYear && endMonth) {
     const effectiveStartYear = startYear ?? endYear;
@@ -145,8 +165,8 @@ async function recupererTop10Creances(
     queryParams.startYM = `${effectiveStartYear}${effectiveStartMonth.toString().padStart(2, "0")}`;
     queryParams.endYM = `${endYear}${endMonth.toString().padStart(2, "0")}`;
     periodFilter = `
-      AND concat(substring(date_transaction, 7, 4), substring(date_transaction, 4, 2)) >= {startYM:String}
-      AND concat(substring(date_transaction, 7, 4), substring(date_transaction, 4, 2)) <= {endYM:String}
+      AND ${YM_SQL} >= {startYM:String}
+      AND ${YM_SQL} <= {endYM:String}
     `;
   }
 
@@ -155,20 +175,26 @@ async function recupererTop10Creances(
     query: `
       WITH creances_clients AS (
         SELECT
-          n_tiers AS numero_client,
-          intitule_tiers AS nom_client,
-          sum(debit) AS ca_ttc_total,
-          sum(credit) AS ca_encaisse_ttc,
-          sum(debit) - sum(credit) AS solde_creance
+          -- Une créance sans tiers (subventions à recevoir, par exemple) est
+          -- regroupée sous son compte : elle figure ainsi au classement au
+          -- même titre que les créances clients.
+          if(n_tiers != '', n_tiers, compte) AS numero_client,
+          -- Le libellé est résolu PAR AGRÉGAT et non ligne à ligne : un tiers
+          -- dont certaines écritures n'ont pas d'intitulé reste un seul et
+          -- même client au classement.
+          multiIf(
+            anyIf(intitule_tiers, intitule_tiers != '') != '', anyIf(intitule_tiers, intitule_tiers != ''),
+            anyIf(intitule_compte, intitule_compte != '') != '', anyIf(intitule_compte, intitule_compte != ''),
+            any(compte)
+          ) AS nom_client,
+          ${creancesTTCSql(refExpr)} AS ca_ttc_total,
+          ${encaissementsTTCSql(refExpr)} AS ca_encaisse_ttc,
+          ca_ttc_total - ca_encaisse_ttc AS solde_creance
         FROM ${dbName}.grand_livre
         WHERE batch_id IN ({batchIds:Array(String)})
-          AND startsWith(compte, '41')
-          AND NOT startsWith(compte, '418')
-          AND NOT startsWith(compte, '419')
-          AND n_tiers != ''
-          AND intitule_tiers != ''
+          AND ${perimetreCreancesSql(refExpr)}
           ${periodFilter}
-        GROUP BY n_tiers, intitule_tiers
+        GROUP BY numero_client
         HAVING solde_creance > 0
       )
       SELECT
@@ -176,7 +202,11 @@ async function recupererTop10Creances(
         nom_client,
         ca_ttc_total,
         ca_encaisse_ttc,
-        solde_creance
+        solde_creance,
+        -- A6 : total des créances de TOUS les clients (même périmètre/période),
+        -- pour que pourcentageTotal soit la vraie part du total (et non la part
+        -- au sein du seul Top 10). La fenêtre OVER () agrège avant le LIMIT.
+        sum(solde_creance) OVER () AS total_global
       FROM creances_clients
       ORDER BY solde_creance DESC
       LIMIT 10
@@ -191,13 +221,11 @@ async function recupererTop10Creances(
     ca_ttc_total: string;
     ca_encaisse_ttc: string;
     solde_creance: string;
+    total_global: string;
   }>;
 
-  // Calculer le total des créances pour les pourcentages
-  const totalCreances = rows.reduce(
-    (sum, row) => sum + (parseFloat(row.solde_creance) || 0),
-    0,
-  );
+  // Total global des créances positives (dénominateur des pourcentages).
+  const totalGlobal = parseFloat(rows[0]?.total_global) || 0;
 
   return rows.map((row) => {
     const soldeCreance = parseFloat(row.solde_creance) || 0;
@@ -208,7 +236,7 @@ async function recupererTop10Creances(
       caEncaisseTTC: parseFloat(row.ca_encaisse_ttc) || 0,
       soldeCreance,
       pourcentageTotal:
-        totalCreances > 0 ? (soldeCreance / totalCreances) * 100 : 0,
+        totalGlobal > 0 ? (soldeCreance / totalGlobal) * 100 : 0,
     };
   });
 }
@@ -231,18 +259,13 @@ export async function GET(
     // Mois de début optionnel (format: YYYY-MM). Si absent → Janvier de endYear (YTD)
     const startPeriod = searchParams.get("startPeriod");
 
-    let endYear: number;
-    let endMonth: number;
-
+    // Période demandée ; ramenée plus bas sur une période importée.
+    let endYear = 0;
+    let endMonth = 12;
     if (endPeriod) {
       const [yearStr, monthStr] = endPeriod.split("-");
-      endYear = parseInt(yearStr);
-      endMonth = parseInt(monthStr);
-    } else {
-      // Par défaut: mois courant
-      const now = new Date();
-      endYear = now.getFullYear();
-      endMonth = now.getMonth() + 1;
+      endYear = parseInt(yearStr) || 0;
+      endMonth = parseInt(monthStr) || 12;
     }
 
     let startYear: number | undefined;
@@ -255,7 +278,7 @@ export async function GET(
 
     const client = await prisma.client.findUnique({
       where: { id },
-      select: { id: true, name: true, companyId: true },
+      select: { id: true, name: true, companyId: true, excludeManualEntries: true },
     });
 
     if (!client) {
@@ -268,26 +291,64 @@ export async function GET(
         { status: 403 },
       );
     }
+    const acces = await accesReporting(id, session.user);
+    if (acces instanceof NextResponse) return acces;
 
     const dbName = getClickhouseDbName(id);
-
-    // Générer les mois Janvier → mois sélectionné de l'année courante uniquement
-    const ytdMonths = getYearToDateMonths(endYear, endMonth);
 
     // Récupérer toutes les périodes disponibles pour ce client
     const allPeriods = await prisma.comptablePeriod.findMany({
       where: { clientId: id },
-      select: { batchId: true, periodStart: true },
+      select: { batchId: true, periodStart: true, periodEnd: true, year: true },
     });
 
-    const allBatchIds = allPeriods
-      .map((p) => p.batchId)
-      .filter((b): b is string => !!b);
+    // Années et mois d'un reporting importé (mêmes règles que la Synthèse) :
+    // une année sans import devient la plus récente, un mois hors reporting
+    // le dernier mois couvert ; la fenêtre ne dépasse jamais l'import.
+    const availableYears = [
+      ...new Set(allPeriods.map((p) => p.periodStart.getUTCFullYear())),
+    ].sort((a, b) => b - a);
+    if (availableYears.length > 0 && !availableYears.includes(endYear)) {
+      endYear = availableYears[0];
+    }
+    if (!endYear) endYear = new Date().getFullYear();
+    const moisDisponibles = moisCouverts(
+      allPeriods.filter((p) => p.periodStart.getUTCFullYear() === endYear),
+    );
+    const premierMois = moisDisponibles.length > 0 ? parseInt(moisDisponibles[0]) : 1;
+    const dernierMois =
+      moisDisponibles.length > 0 ? parseInt(moisDisponibles[moisDisponibles.length - 1]) : 12;
+    if (
+      moisDisponibles.length > 0 &&
+      !moisDisponibles.includes(String(endMonth).padStart(2, "0"))
+    ) {
+      endMonth = dernierMois;
+    }
+    if (startYear !== endYear) startYear = undefined;
+
+    // Mois de janvier au mois de fin (les cumuls partent de janvier).
+    const ytdMonths = getYearToDateMonths(endYear, endMonth);
+
+    // + batchs des lignes saisies manuellement (intégrées au reporting), sauf si
+    // le client a activé l'exclusion des saisies.
+    const manualYears = [...new Set([...allPeriods.map((p) => p.year), endYear])];
+    const allBatchIds = [
+      ...allPeriods.map((p) => p.batchId).filter((b): b is string => !!b),
+      ...(client.excludeManualEntries ? [] : manualBatchIdsForYears(id, manualYears)),
+    ];
+
+    // Rubrique bilan (schéma fusionné ou d'origine) et journaux de trésorerie.
+    const [refExpr, journaux] = await Promise.all([
+      bilanRefExpr(clickhouseClient, dbName),
+      journauxTresorerie(clickhouseClient, dbName),
+    ]);
 
     // Récupérer les données de recouvrement
     const recouvrementData = await recupererRecouvrementParYearMonth(
       dbName,
       allBatchIds,
+      refExpr,
+      journaux,
     );
 
     // Construire les données du graphique
@@ -328,6 +389,13 @@ export async function GET(
       });
     }
 
+    // Courbes : seuls les mois couverts par le reporting (les cumuls ci-dessus
+    // partent toujours de janvier).
+    const chartAffiche = chartData.filter((d) => {
+      const m = parseInt(d.yearMonth.slice(5, 7));
+      return m >= premierMois && m <= endMonth;
+    });
+
     // Calculer les totaux sur la période
     const totals = {
       caTTCTotal: cumulativeCaTTC,
@@ -343,32 +411,40 @@ export async function GET(
     const topCreances = await recupererTop10Creances(
       dbName,
       allBatchIds,
+      refExpr,
+      journaux,
       endYear,
       endMonth,
       startYear,
       startMonth,
     );
 
-    // Calculer le total des créances pour les stats
+    // Total du Top 10 (la part de chaque client est calculée sur l'ensemble
+    // des créances : la somme des parts du Top 10 peut être inférieure à 100 %).
     const totalCreances = topCreances.reduce(
       (sum, c) => sum + c.soldeCreance,
       0,
     );
+    const partTop10 = topCreances.reduce((s, c) => s + c.pourcentageTotal, 0);
 
-    return NextResponse.json({
+    const reponse = {
       client: { id: client.id, name: client.name },
       endPeriod: `${endYear}-${endMonth.toString().padStart(2, "0")}`,
       endYear,
       endMonth,
-      chartData,
+      availableYears: availableYears.map(String),
+      moisDisponibles,
+      chartData: chartAffiche,
       totals,
       periodRange: {
-        start: ytdMonths[0],
+        start: ytdMonths[Math.max(0, premierMois - 1)] ?? ytdMonths[0],
         end: ytdMonths[ytdMonths.length - 1],
       },
       topCreances,
       totalCreances,
-    });
+      partTop10,
+    };
+    return NextResponse.json(filtrerReponse(reponse, CHAMPS_RECOUVREMENT, acces.masques));
   } catch (error) {
     console.error("Recouvrement API error:", error);
     return NextResponse.json(

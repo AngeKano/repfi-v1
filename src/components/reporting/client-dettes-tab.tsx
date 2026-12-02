@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import {
   Card,
   CardContent,
@@ -8,15 +8,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   ChartContainer,
   ChartTooltip,
@@ -35,24 +26,19 @@ import {
   Loader2,
   Eye,
   EyeOffIcon,
-  AlertTriangle,
-  ChevronLeft,
-  ChevronRight,
-  CalendarRange,
 } from "lucide-react";
 import {
   PiCoinsDuotone,
   PiMoneyWavyDuotone,
-  PiWalletDuotone,
-  PiChartDonutDuotone,
-  PiReceiptDuotone,
-  PiGearDuotone,
   PiPercentDuotone,
   PiWarningDuotone,
-  PiScalesDuotone,
 } from "react-icons/pi";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { formatCompactOnly, formatMillions } from "@/lib/nombres";
+import { useVisibilite } from "./visibilite";
+import { DetteTable } from "./dette-table";
+import { Graphe, BoutonConfiguration, nbGraphesMasques, ZoneGraphes, useGraphesMasques, type GrapheDef } from "./graphes-masquables";
 
 // ==================== TYPES ====================
 interface DetteChartPoint {
@@ -82,6 +68,8 @@ interface TopDetteFournisseur extends TopDette {
 }
 
 interface DetteKpis {
+  dettesFournisseursTTC: number;
+  decaissementFournisseursTTC: number;
   dettesFournisseurs: number;
   dettesPersonnel: number;
   dettesSociales: number;
@@ -92,6 +80,13 @@ interface DetteKpis {
 
 interface DetteData {
   endPeriod: string;
+  /** Fin de fenêtre réellement calculée (année importée, mois couvert). */
+  endYear?: number;
+  endMonth?: number;
+  /** Années d'un reporting importé, décroissantes. */
+  availableYears?: string[];
+  /** Mois « 01 »…« 12 » couverts par le reporting de l'année. */
+  moisDisponibles?: string[];
   mode: "cumule" | "periodique";
   granularity: "month" | "day";
   kpis: DetteKpis;
@@ -119,54 +114,29 @@ interface DetteKpiItem {
 }
 
 const DEFAULT_DETTE_KPIS: DetteKpiItem[] = [
+  // Cet onglet suit le cycle fournisseur. Les dettes sociales, personnel,
+  // fiscales et HAO ont leur propre onglet « Dettes court terme ».
   {
-    id: "fournisseurs",
-    label: "Dettes fournisseurs",
-    key: "dettesFournisseurs",
+    id: "dettesFournisseursTTC",
+    label: "Dettes fournisseurs TTC",
+    key: "dettesFournisseursTTC",
     color: "text-blue-600",
     icon: PiCoinsDuotone,
     visible: true,
     order: 0,
   },
   {
-    id: "sociales",
-    label: "Dettes sociales",
-    key: "dettesSociales",
-    color: "text-orange-600",
+    id: "decaissementFournisseursTTC",
+    label: "Décaissement Fournisseurs TTC",
+    key: "decaissementFournisseursTTC",
+    color: "text-emerald-600",
     icon: PiMoneyWavyDuotone,
     visible: true,
     order: 1,
   },
   {
-    id: "personnel",
-    label: "Dettes personnel",
-    key: "dettesPersonnel",
-    color: "text-fuchsia-500",
-    icon: PiWalletDuotone,
-    visible: true,
-    order: 2,
-  },
-  {
-    id: "fiscales",
-    label: "Dettes fiscales",
-    key: "dettesFiscales",
-    color: "text-indigo-600",
-    icon: PiReceiptDuotone,
-    visible: true,
-    order: 3,
-  },
-  {
-    id: "hao",
-    label: "Dettes HAO",
-    key: "dettesHAO",
-    color: "text-cyan-600",
-    icon: PiChartDonutDuotone,
-    visible: true,
-    order: 4,
-  },
-  {
     id: "taux",
-    label: "Taux de remboursement",
+    label: "Taux de décaissement",
     key: "tauxRemboursement",
     color: "text-violet-600",
     icon: PiPercentDuotone,
@@ -206,32 +176,6 @@ function saveDetteKpiConfig(clientId: string, items: DetteKpiItem[]) {
 }
 
 // ==================== HELPERS ====================
-function formatCompactOnly(value: number): string {
-  const absValue = Math.abs(value);
-  if (absValue >= 1000) {
-    const formatted = Math.round(value / 1000)
-      .toLocaleString("fr-FR")
-      .replace(/ /g, " ");
-    return `${formatted}K`;
-  }
-  return value.toLocaleString("fr-FR").replace(/ /g, " ");
-}
-
-const MONTHS = [
-  { value: "01", label: "Janvier" },
-  { value: "02", label: "Février" },
-  { value: "03", label: "Mars" },
-  { value: "04", label: "Avril" },
-  { value: "05", label: "Mai" },
-  { value: "06", label: "Juin" },
-  { value: "07", label: "Juillet" },
-  { value: "08", label: "Août" },
-  { value: "09", label: "Septembre" },
-  { value: "10", label: "Octobre" },
-  { value: "11", label: "Novembre" },
-  { value: "12", label: "Décembre" },
-];
-
 type PeriodType = "year" | "month" | "ytd" | "ytd-day";
 
 interface ClientDettesTabProps {
@@ -250,16 +194,44 @@ interface ClientDettesTabProps {
   setCumulGranularity: (g: "mois" | "annee") => void;
 }
 
+function LegendLine({ color }: { color: string }) {
+  return (
+    <svg width="120" height="4" viewBox="0 0 199 3" fill="none" aria-hidden preserveAspectRatio="none">
+      <path d="M1.5 1.5H197.5" stroke={color} strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Legende({ items }: { items: { label: string; color: string }[] }) {
+  return (
+    <div className="flex flex-col gap-1 shrink-0">
+      <span className="text-base font-semibold text-[#335890]">Légende</span>
+      {items.map((it) => (
+        <div key={it.label} className="flex items-center gap-3">
+          <LegendLine color={it.color} />
+          <span className="text-base font-medium" style={{ color: it.color }}>
+            {it.label}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Graphiques masquables de l'onglet (menu « Graphiques »).
+const GRAPHES: GrapheDef[] = [
+  { id: "tauxDecaissement", label: "Évolution du Taux de Décaissement Fournisseurs" },
+  { id: "dettesDecaissements", label: "Dettes Fournisseurs TTC vs Décaissement Fournisseurs TTC" },
+];
+
 export default function ClientDettesTab({
   clientId,
   year,
   setYear,
   periodType,
-  setPeriodType,
   selectedMonth,
   setSelectedMonth,
   cumulGranularity,
-  setCumulGranularity,
 }: ClientDettesTabProps) {
   const [data, setData] = useState<DetteData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -281,15 +253,12 @@ export default function ClientDettesTab({
   const [kpiItems, setKpiItems] = useState<DetteKpiItem[]>(() =>
     loadDetteKpiConfig(clientId),
   );
-  const [kpiEditMode, setKpiEditMode] = useState(false);
   const [kpiDragId, setKpiDragId] = useState<string | null>(null);
-
-  const yearOptions = useMemo(() => {
-    const current = new Date().getFullYear();
-    const years: string[] = [];
-    for (let y = current + 2; y >= current - 10; y--) years.push(y.toString());
-    return years;
-  }, []);
+  // Graphiques masqués de l'onglet, mémorisés par client.
+  const graphes = useGraphesMasques(`dettes-${clientId}`, GRAPHES, "dettes");
+  const { estVisible } = useVisibilite();
+  // Un seul mode configuration : KPI et graphiques ensemble.
+  const kpiEditMode = graphes.edition;
 
   useEffect(() => {
     const fetchDettes = async () => {
@@ -334,6 +303,16 @@ export default function ClientDettesTab({
         if (!res.ok) throw new Error("Erreur API Dettes");
         const json = (await res.json()) as DetteData;
         setData(json);
+        // Le filtre suit la période réellement calculée : une année ou un mois
+        // sans reporting n'est jamais affiché.
+        if (json.endYear && String(json.endYear) !== year) {
+          setYear(String(json.endYear));
+          return;
+        }
+        const finCalculee = json.endMonth ? String(json.endMonth).padStart(2, "0") : null;
+        if (finCalculee && periodType !== "year" && finCalculee !== month) {
+          setSelectedMonth(finCalculee);
+        }
       } catch (error) {
         console.error("Fetch dettes error:", error);
         toast.error("Erreur lors du chargement des données de dettes");
@@ -342,7 +321,7 @@ export default function ClientDettesTab({
       }
     };
     fetchDettes();
-  }, [clientId, year, month, mode, periodType, cumulGranularity]);
+  }, [clientId, year, month, mode, periodType, cumulGranularity, setYear, setSelectedMonth]);
 
   // ----- KPI config handlers -----
   const updateKpi = (items: DetteKpiItem[]) => {
@@ -370,32 +349,6 @@ export default function ClientDettesTab({
   const formatKpiValue = (item: DetteKpiItem, value: number) =>
     item.percent ? `${value.toFixed(1)}%` : formatCompactOnly(value);
 
-  // Label "période" affiché à droite de la barre de filtres, identique au
-  // comportement de ClientReportingChart.
-  const getPeriodLabel = (): string => {
-    if (periodType === "year") return `Janvier - Décembre ${year}`;
-    if (periodType === "ytd") {
-      const m = MONTHS.find((x) => x.value === month);
-      return `Janvier - ${m?.label || ""} ${year}`;
-    }
-    if (periodType === "ytd-day") {
-      const m = MONTHS.find((x) => x.value === month);
-      return `Janvier - ${m?.label || ""} ${year} (jour par jour)`;
-    }
-    // periodType === "month"
-    const m = MONTHS.find((x) => x.value === month);
-    return `${m?.label || ""} ${year}`;
-  };
-
-  const handleYearChange = (direction: "prev" | "next") => {
-    const idx = yearOptions.indexOf(year);
-    if (direction === "prev" && idx < yearOptions.length - 1) {
-      setYear(yearOptions[idx + 1]);
-    } else if (direction === "next" && idx > 0) {
-      setYear(yearOptions[idx - 1]);
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -414,119 +367,22 @@ export default function ClientDettesTab({
 
   return (
     <div className="space-y-6">
-      {/* Barre de filtres globaux — strictement identique à celle des onglets
-          Synthèse / Chiffres / Résultats (l'état est partagé via le parent). */}
-      <div className="flex flex-wrap items-center gap-3 mb-6">
-        {/* Onglet Dettes : Mode calcul verrouillé sur Cumulé.
-            Le sélecteur reste visible mais désactivé pour signaler l'option
-            verrouillée à l'utilisateur. */}
-        <div
-          className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10 opacity-70"
-          title="Le mode de calcul est toujours Cumulé pour l'analyse des dettes"
-        >
-          <span className="text-xs text-[#335890]">Mode calcul :</span>
-          <Select value="cumule" disabled>
-            <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[90px] font-semibold text-[#00122E] cursor-not-allowed">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="cumule">Cumulé</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-          <span className="text-xs text-[#335890]">Année :</span>
-          <span className="font-semibold text-[#00122E]">{year}</span>
-          <div className="flex gap-1 ml-1">
-            <button
-              title="Année précédente"
-              onClick={() => handleYearChange("prev")}
-              disabled={yearOptions.indexOf(year) >= yearOptions.length - 1}
-              className="text-[#94A3B8] hover:text-[#0077C3] disabled:opacity-30"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              title="Année suivante"
-              onClick={() => handleYearChange("next")}
-              disabled={yearOptions.indexOf(year) <= 0}
-              className="text-[#94A3B8] hover:text-[#0077C3] disabled:opacity-30"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-        {/* Mode locked to cumulé → seul le sélecteur de granularité
-            "Mois / Année" (cumulé) est affiché. */}
-        <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-          <span className="text-xs text-[#335890]">Granularité :</span>
-          <Select
-            value={cumulGranularity}
-            onValueChange={(v: string) => {
-              const g = v as "mois" | "annee";
-              setCumulGranularity(g);
-              if (g === "annee") {
-                setPeriodType("ytd");
-                setSelectedMonth("12");
-              } else {
-                setPeriodType("ytd-day");
-              }
-            }}
-          >
-            <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[80px] font-semibold text-[#00122E]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="mois">Mois</SelectItem>
-              <SelectItem value="annee">Année</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        {(periodType === "ytd-day" || periodType === "month") && (
-          <div className="flex items-center gap-2 border border-[#D0E3F5] rounded-lg px-4 h-10">
-            <span className="text-xs text-[#335890]">Mois :</span>
-            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-              <SelectTrigger className="border-0 p-0 h-auto shadow-none min-w-[80px] font-semibold text-[#00122E]">
-                <SelectValue placeholder="Mois" />
-              </SelectTrigger>
-              <SelectContent>
-                {MONTHS.map((m) => (
-                  <SelectItem key={m.value} value={m.value}>
-                    {m.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        <div className="flex items-center gap-2 bg-[#F5F9FF] rounded-lg px-4 h-10 text-xs text-[#335890]">
-          <CalendarRange className="w-3.5 h-3.5 text-[#0077C3]" />
-          <span>{getPeriodLabel()}</span>
-        </div>
-      </div>
-
       {/* KPIs configurables */}
       <div>
-        <div className="flex items-center justify-between mb-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setKpiEditMode(!kpiEditMode)}
-            className={cn(
-              "gap-2 h-9 rounded-lg transition-colors",
-              kpiEditMode
-                ? "bg-[#0077C3] text-white border-[#0077C3] hover:bg-[#005992]"
-                : "border-[#D0E3F5] text-[#335890] hover:bg-[#EBF5FF]",
-            )}
-          >
-            <PiGearDuotone className="w-4 h-4" />
-            {kpiEditMode ? "Terminer" : "Configurer les KPIs"}
-          </Button>
+        <div className="flex items-center gap-2 mb-3">
+          <BoutonConfiguration
+            edition={graphes.edition}
+            onClick={() => graphes.setEdition(!graphes.edition)}
+            nbMasques={
+              kpiItems.filter((k) => !k.visible && estVisible("dettes", "kpi", k.id)).length +
+              nbGraphesMasques(graphes)
+            }
+          />
         </div>
 
         <div className="grid grid-cols-3 gap-4">
           {kpiItems
-            .filter((k) => kpiEditMode || k.visible)
+            .filter((k) => estVisible("dettes", "kpi", k.id) && (kpiEditMode || k.visible))
             .map((kpi) => {
               const Icon = kpi.icon;
               const value = data.kpis[kpi.key];
@@ -590,284 +446,193 @@ export default function ClientDettesTab({
         </div>
       </div>
 
-      {/* Chart 1 — Évolution du taux de remboursement */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Évolution du Taux de Remboursement des Dettes</CardTitle>
-          <CardDescription>
-            (Remboursements / Dettes nées) × 100 — taux cumulé et périodique
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ChartContainer
-            config={{
-              tauxRemboursementCumule: {
-                label: "Taux cumulé",
-                color: "hsl(262, 83%, 58%)",
-              },
-              tauxRemboursement: {
-                label: "Taux périodique",
-                color: "hsl(262, 83%, 78%)",
-              },
-            }}
-            className="h-[400px] w-full"
-          >
-            <LineChart
-              data={data.chartData}
-              margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis
-                dataKey="label"
-                tickLine={false}
-                axisLine={false}
-                fontSize={11}
-                angle={-45}
-                textAnchor="end"
-                height={60}
+      <ZoneGraphes etat={graphes}>
+        <Graphe etat={graphes} id="tauxDecaissement">
+          {/* Chart 1 — Évolution du taux de remboursement */}
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle>Évolution du Taux de Décaissement Fournisseurs</CardTitle>
+                <CardDescription>
+                  (Remboursements / Dettes ) × 100 — taux cumulé et périodique
+                </CardDescription>
+              </div>
+              <Legende
+                items={[
+                  { label: "Taux cumulé", color: "hsl(262, 83%, 58%)" },
+                  { label: "Taux périodique", color: "hsl(262, 83%, 78%)" },
+                ]}
               />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(value) => `${value.toFixed(0)}%`}
-                fontSize={12}
-                domain={[0, "auto"]}
-              />
-              <ChartTooltip
-                content={
-                  <ChartTooltipContent
-                    formatter={(value, name) => [
-                      `${(value as number).toFixed(1)}%`,
-                      name === "Taux cumulé" ? "Taux cumulé" : "Taux périodique",
-                    ]}
+            </CardHeader>
+            <CardContent>
+              <ChartContainer
+                config={{
+                  tauxRemboursementCumule: {
+                    label: "Taux cumulé",
+                    color: "hsl(262, 83%, 58%)",
+                  },
+                  tauxRemboursement: {
+                    label: "Taux périodique",
+                    color: "hsl(262, 83%, 78%)",
+                  },
+                }}
+                className="h-[400px] w-full"
+              >
+                <LineChart
+                  data={data.chartData}
+                  margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    fontSize={11}
+                    angle={-45}
+                    textAnchor="end"
+                    height={60}
                   />
-                }
-              />
-              <Line
-                type="monotone"
-                dataKey="tauxRemboursementCumule"
-                name="Taux cumulé"
-                stroke="hsl(262, 83%, 58%)"
-                strokeWidth={2}
-                dot={{ r: 4 }}
-              />
-              <Line
-                type="monotone"
-                dataKey="tauxRemboursement"
-                name="Taux périodique"
-                stroke="hsl(262, 83%, 78%)"
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                strokeDasharray="5 5"
-              />
-            </LineChart>
-          </ChartContainer>
-        </CardContent>
-      </Card>
-
-      {/* Chart 2 — Dette fournisseurs vs dettes fournisseurs remboursées */}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            Dette Fournisseurs vs Dettes Fournisseurs Remboursées
-          </CardTitle>
-          <CardDescription>
-            Dettes fournisseurs nées (crédit DJ) vs remboursées (débit DJ)
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ChartContainer
-            config={{
-              detteFournisseurNee: {
-                label: "Dette fournisseurs",
-                color: "hsl(221, 83%, 53%)",
-              },
-              detteFournisseurRemboursee: {
-                label: "Dette remboursée",
-                color: "hsl(221, 83%, 73%)",
-              },
-            }}
-            className="h-[350px] w-full"
-          >
-            <BarChart
-              data={data.chartData}
-              margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis
-                dataKey="label"
-                tickLine={false}
-                axisLine={false}
-                fontSize={11}
-                angle={-45}
-                textAnchor="end"
-                height={60}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(value) => `${(value / 1000000).toFixed(0)}M`}
-                fontSize={12}
-              />
-              <ChartTooltip
-                content={
-                  <ChartTooltipContent
-                    formatter={(value, name) => [
-                      formatCompactOnly(value as number),
-                      name === "detteFournisseurNee"
-                        ? "Dette fournisseurs"
-                        : "Dette remboursée",
-                    ]}
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(value) => `${value.toFixed(0)}%`}
+                    fontSize={12}
+                    domain={[0, "auto"]}
                   />
-                }
-              />
-              <Bar
-                dataKey="detteFournisseurNee"
-                name="detteFournisseurNee"
-                fill="hsl(221, 83%, 53%)"
-                barSize={24}
-                radius={[4, 4, 0, 0]}
-              />
-              <Bar
-                dataKey="detteFournisseurRemboursee"
-                name="detteFournisseurRemboursee"
-                fill="hsl(221, 83%, 73%)"
-                barSize={24}
-                radius={[4, 4, 0, 0]}
-              />
-            </BarChart>
-          </ChartContainer>
-        </CardContent>
-      </Card>
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value, name) => [
+                          `${(value as number).toFixed(1)}%`,
+                          name === "Taux cumulé" ? "Taux cumulé" : "Taux périodique",
+                        ]}
+                      />
+                    }
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="tauxRemboursementCumule"
+                    name="Taux cumulé"
+                    stroke="hsl(262, 83%, 58%)"
+                    strokeWidth={2}
+                    dot={{ r: 4 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="tauxRemboursement"
+                    name="Taux périodique"
+                    stroke="hsl(262, 83%, 78%)"
+                    strokeWidth={2}
+                    dot={{ r: 3 }}
+                    strokeDasharray="5 5"
+                  />
+                </LineChart>
+              </ChartContainer>
+            </CardContent>
+          </Card>
+        </Graphe>
 
-      {/* Tableau Top — par type de dette */}
-      <DetteTable
-        title="Analyse des Dettes par Type — Top 10"
-        description="Dettes regroupées par type (Solde = Dette − Remboursé)"
-        firstColLabel="Type de dette"
-        icon={<PiScalesDuotone className="w-5 h-5 text-orange-500" />}
-        rows={data.topByType}
-      />
+        <Graphe etat={graphes} id="dettesDecaissements">
+          {/* Chart 2 — Dette fournisseurs vs dettes fournisseurs remboursées */}
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle>
+                  Dettes Fournisseurs TTC vs Décaissement Fournisseurs TTC
+                </CardTitle>
+                <CardDescription>
+                  Solde DJ hors 408/409 : dettes hors journaux de trésorerie, décaissements sur
+                  journaux de trésorerie
+                </CardDescription>
+              </div>
+              <Legende
+                items={[
+                  { label: "Dettes Fournisseurs TTC", color: "hsl(221, 83%, 53%)" },
+                  { label: "Décaissement Fournisseurs TTC", color: "hsl(221, 83%, 73%)" },
+                ]}
+              />
+            </CardHeader>
+            <CardContent>
+              <ChartContainer
+                config={{
+                  detteFournisseurNee: {
+                    label: "Dettes Fournisseurs TTC",
+                    color: "hsl(221, 83%, 53%)",
+                  },
+                  detteFournisseurRemboursee: {
+                    label: "Décaissement Fournisseurs TTC",
+                    color: "hsl(221, 83%, 73%)",
+                  },
+                }}
+                className="h-[350px] w-full"
+              >
+                <BarChart
+                  data={data.chartData}
+                  margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    fontSize={11}
+                    angle={-45}
+                    textAnchor="end"
+                    height={60}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={formatMillions}
+                    fontSize={12}
+                  />
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value, name) => [
+                          formatCompactOnly(value as number),
+                          name === "detteFournisseurNee"
+                            ? "Dettes Fournisseurs TTC"
+                            : "Décaissement Fournisseurs TTC",
+                        ]}
+                      />
+                    }
+                  />
+                  <Bar
+                    dataKey="detteFournisseurNee"
+                    name="detteFournisseurNee"
+                    fill="hsl(221, 83%, 53%)"
+                    barSize={24}
+                    radius={[4, 4, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="detteFournisseurRemboursee"
+                    name="detteFournisseurRemboursee"
+                    fill="hsl(221, 83%, 73%)"
+                    barSize={24}
+                    radius={[4, 4, 0, 0]}
+                  />
+                </BarChart>
+              </ChartContainer>
+            </CardContent>
+          </Card>
+        </Graphe>
+      </ZoneGraphes>
 
       {/* Tableau Top — par fournisseur */}
-      <DetteTable
-        title="Analyse des Dettes par Fournisseur — Top 10"
-        description="Fournisseurs avec les dettes les plus élevées (DJ)"
-        firstColLabel="Fournisseur"
-        icon={<PiWarningDuotone className="w-5 h-5 text-orange-500" />}
-        rows={data.topByFournisseur}
-        getSubLabel={(r) =>
-          (r as TopDetteFournisseur).numeroFournisseur ?? undefined
-        }
-      />
+      {estVisible("dettes", "tableau", "topFournisseurs") && (
+        <DetteTable
+          title="Analyse des Dettes par Fournisseur — Top 10"
+          description="Fournisseurs avec les dettes les plus élevées — solde DJ hors 408/409 (dettes hors journaux de trésorerie − décaissements) ; % = part de toutes les dettes fournisseurs"
+          firstColLabel="Fournisseur"
+          icon={<PiWarningDuotone className="w-5 h-5 text-orange-500" />}
+          rows={data.topByFournisseur}
+          getSubLabel={(r) =>
+            (r as TopDetteFournisseur).numeroFournisseur ?? undefined
+          }
+        />
+      )}
     </div>
   );
 }
 
-// ==================== TABLEAU GÉNÉRIQUE TOP DETTES ====================
-function DetteTable({
-  title,
-  description,
-  firstColLabel,
-  icon,
-  rows,
-  getSubLabel,
-}: {
-  title: string;
-  description: string;
-  firstColLabel: string;
-  icon: React.ReactNode;
-  rows: TopDette[];
-  getSubLabel?: (row: TopDette) => string | undefined;
-}) {
-  const totalDette = rows.reduce((s, r) => s + r.montantDette, 0);
-
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-2">
-          {icon}
-          <div>
-            <CardTitle>{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {rows.length > 0 ? (
-          <div className="border rounded-lg overflow-hidden">
-            <div className="grid grid-cols-12 gap-4 p-3 bg-muted/50 text-xs font-medium text-muted-foreground">
-              <div className="col-span-1">#</div>
-              <div className="col-span-3">{firstColLabel}</div>
-              <div className="col-span-2 text-right">Montant dette</div>
-              <div className="col-span-2 text-right">Montant remboursé</div>
-              <div className="col-span-2 text-right">Solde</div>
-              <div className="col-span-2 text-right">%</div>
-            </div>
-            {rows.map((row, index) => {
-              const sub = getSubLabel?.(row);
-              return (
-                <div
-                  key={`${row.label}-${index}`}
-                  className={cn(
-                    "grid grid-cols-12 gap-4 p-3 text-sm items-center",
-                    index % 2 === 0 ? "bg-background" : "bg-muted/20",
-                  )}
-                >
-                  <div className="col-span-1">
-                    <span
-                      className={cn(
-                        "inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold",
-                        index === 0 && "bg-orange-100 text-orange-700",
-                        index === 1 && "bg-orange-50 text-orange-600",
-                        index === 2 && "bg-amber-50 text-amber-600",
-                        index > 2 && "bg-gray-100 text-gray-600",
-                      )}
-                    >
-                      {index + 1}
-                    </span>
-                  </div>
-                  <div className="col-span-3">
-                    <div className="font-medium truncate">{row.label}</div>
-                    {sub && (
-                      <div className="text-xs text-muted-foreground">{sub}</div>
-                    )}
-                  </div>
-                  <div className="col-span-2 text-right font-medium text-blue-600">
-                    {formatCompactOnly(row.montantDette)}
-                  </div>
-                  <div className="col-span-2 text-right font-medium text-green-600">
-                    {formatCompactOnly(row.montantRembourse)}
-                  </div>
-                  <div className="col-span-2 text-right font-bold text-orange-600">
-                    {formatCompactOnly(row.solde)}
-                  </div>
-                  <div className="col-span-2 text-right">
-                    <Badge variant="outline" className="text-xs">
-                      {row.pourcentage.toFixed(1)}%
-                    </Badge>
-                  </div>
-                </div>
-              );
-            })}
-            <div className="grid grid-cols-12 gap-4 p-3 bg-muted font-medium text-sm border-t">
-              <div className="col-span-1"></div>
-              <div className="col-span-3">Total Top 10</div>
-              <div className="col-span-2 text-right font-bold text-blue-600">
-                {formatCompactOnly(totalDette)}
-              </div>
-              <div className="col-span-2 text-right"></div>
-              <div className="col-span-2 text-right"></div>
-              <div className="col-span-2 text-right"></div>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-            <AlertTriangle className="w-12 h-12 mb-2 opacity-20" />
-            <p>Aucune dette disponible</p>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}

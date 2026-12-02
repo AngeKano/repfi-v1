@@ -388,14 +388,17 @@ export const ModelName = {
   User: 'User',
   Client: 'Client',
   ClientAssignment: 'ClientAssignment',
+  MemberReportingAccess: 'MemberReportingAccess',
   Folder: 'Folder',
   SocialNetwork: 'SocialNetwork',
   NormalFile: 'NormalFile',
   ComptableFile: 'ComptableFile',
   NormalFileHistory: 'NormalFileHistory',
   ComptableFileHistory: 'ComptableFileHistory',
+  DimensionUpdate: 'DimensionUpdate',
   FileTypePattern: 'FileTypePattern',
-  ComptablePeriod: 'ComptablePeriod'
+  ComptablePeriod: 'ComptablePeriod',
+  ManualLedgerEntry: 'ManualLedgerEntry'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -411,7 +414,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "company" | "user" | "client" | "clientAssignment" | "folder" | "socialNetwork" | "normalFile" | "comptableFile" | "normalFileHistory" | "comptableFileHistory" | "fileTypePattern" | "comptablePeriod"
+    modelProps: "company" | "user" | "client" | "clientAssignment" | "memberReportingAccess" | "folder" | "socialNetwork" | "normalFile" | "comptableFile" | "normalFileHistory" | "comptableFileHistory" | "dimensionUpdate" | "fileTypePattern" | "comptablePeriod" | "manualLedgerEntry"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -708,6 +711,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ClientAssignmentCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ClientAssignmentCountAggregateOutputType> | number
+        }
+      }
+    }
+    MemberReportingAccess: {
+      payload: Prisma.$MemberReportingAccessPayload<ExtArgs>
+      fields: Prisma.MemberReportingAccessFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MemberReportingAccessFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MemberReportingAccessFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>
+        }
+        findFirst: {
+          args: Prisma.MemberReportingAccessFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MemberReportingAccessFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>
+        }
+        findMany: {
+          args: Prisma.MemberReportingAccessFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>[]
+        }
+        create: {
+          args: Prisma.MemberReportingAccessCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>
+        }
+        createMany: {
+          args: Prisma.MemberReportingAccessCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MemberReportingAccessCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>[]
+        }
+        delete: {
+          args: Prisma.MemberReportingAccessDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>
+        }
+        update: {
+          args: Prisma.MemberReportingAccessUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>
+        }
+        deleteMany: {
+          args: Prisma.MemberReportingAccessDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MemberReportingAccessUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MemberReportingAccessUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>[]
+        }
+        upsert: {
+          args: Prisma.MemberReportingAccessUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MemberReportingAccessPayload>
+        }
+        aggregate: {
+          args: Prisma.MemberReportingAccessAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMemberReportingAccess>
+        }
+        groupBy: {
+          args: Prisma.MemberReportingAccessGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MemberReportingAccessGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MemberReportingAccessCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MemberReportingAccessCountAggregateOutputType> | number
         }
       }
     }
@@ -1155,6 +1232,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    DimensionUpdate: {
+      payload: Prisma.$DimensionUpdatePayload<ExtArgs>
+      fields: Prisma.DimensionUpdateFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.DimensionUpdateFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.DimensionUpdateFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>
+        }
+        findFirst: {
+          args: Prisma.DimensionUpdateFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.DimensionUpdateFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>
+        }
+        findMany: {
+          args: Prisma.DimensionUpdateFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>[]
+        }
+        create: {
+          args: Prisma.DimensionUpdateCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>
+        }
+        createMany: {
+          args: Prisma.DimensionUpdateCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.DimensionUpdateCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>[]
+        }
+        delete: {
+          args: Prisma.DimensionUpdateDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>
+        }
+        update: {
+          args: Prisma.DimensionUpdateUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>
+        }
+        deleteMany: {
+          args: Prisma.DimensionUpdateDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.DimensionUpdateUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.DimensionUpdateUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>[]
+        }
+        upsert: {
+          args: Prisma.DimensionUpdateUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DimensionUpdatePayload>
+        }
+        aggregate: {
+          args: Prisma.DimensionUpdateAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateDimensionUpdate>
+        }
+        groupBy: {
+          args: Prisma.DimensionUpdateGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DimensionUpdateGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.DimensionUpdateCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DimensionUpdateCountAggregateOutputType> | number
+        }
+      }
+    }
     FileTypePattern: {
       payload: Prisma.$FileTypePatternPayload<ExtArgs>
       fields: Prisma.FileTypePatternFieldRefs
@@ -1303,6 +1454,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    ManualLedgerEntry: {
+      payload: Prisma.$ManualLedgerEntryPayload<ExtArgs>
+      fields: Prisma.ManualLedgerEntryFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ManualLedgerEntryFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ManualLedgerEntryFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>
+        }
+        findFirst: {
+          args: Prisma.ManualLedgerEntryFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ManualLedgerEntryFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>
+        }
+        findMany: {
+          args: Prisma.ManualLedgerEntryFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>[]
+        }
+        create: {
+          args: Prisma.ManualLedgerEntryCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>
+        }
+        createMany: {
+          args: Prisma.ManualLedgerEntryCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ManualLedgerEntryCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>[]
+        }
+        delete: {
+          args: Prisma.ManualLedgerEntryDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>
+        }
+        update: {
+          args: Prisma.ManualLedgerEntryUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>
+        }
+        deleteMany: {
+          args: Prisma.ManualLedgerEntryDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ManualLedgerEntryUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ManualLedgerEntryUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>[]
+        }
+        upsert: {
+          args: Prisma.ManualLedgerEntryUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ManualLedgerEntryPayload>
+        }
+        aggregate: {
+          args: Prisma.ManualLedgerEntryAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateManualLedgerEntry>
+        }
+        groupBy: {
+          args: Prisma.ManualLedgerEntryGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ManualLedgerEntryGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ManualLedgerEntryCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ManualLedgerEntryCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -1388,6 +1613,7 @@ export const ClientScalarFieldEnum = {
   companyId: 'companyId',
   isSelfEntity: 'isSelfEntity',
   assujettiTVA: 'assujettiTVA',
+  excludeManualEntries: 'excludeManualEntries',
   createdById: 'createdById',
   modifiedById: 'modifiedById',
   createdAt: 'createdAt',
@@ -1406,6 +1632,19 @@ export const ClientAssignmentScalarFieldEnum = {
 } as const
 
 export type ClientAssignmentScalarFieldEnum = (typeof ClientAssignmentScalarFieldEnum)[keyof typeof ClientAssignmentScalarFieldEnum]
+
+
+export const MemberReportingAccessScalarFieldEnum = {
+  id: 'id',
+  clientId: 'clientId',
+  userId: 'userId',
+  hiddenElements: 'hiddenElements',
+  updatedById: 'updatedById',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MemberReportingAccessScalarFieldEnum = (typeof MemberReportingAccessScalarFieldEnum)[keyof typeof MemberReportingAccessScalarFieldEnum]
 
 
 export const FolderScalarFieldEnum = {
@@ -1503,6 +1742,27 @@ export const ComptableFileHistoryScalarFieldEnum = {
 export type ComptableFileHistoryScalarFieldEnum = (typeof ComptableFileHistoryScalarFieldEnum)[keyof typeof ComptableFileHistoryScalarFieldEnum]
 
 
+export const DimensionUpdateScalarFieldEnum = {
+  id: 'id',
+  clientId: 'clientId',
+  fileType: 'fileType',
+  fileName: 'fileName',
+  s3Key: 's3Key',
+  fileSize: 'fileSize',
+  status: 'status',
+  progress: 'progress',
+  dagRunId: 'dagRunId',
+  rowsInserted: 'rowsInserted',
+  rowsUpdated: 'rowsUpdated',
+  errorMessage: 'errorMessage',
+  uploadedById: 'uploadedById',
+  createdAt: 'createdAt',
+  processedAt: 'processedAt'
+} as const
+
+export type DimensionUpdateScalarFieldEnum = (typeof DimensionUpdateScalarFieldEnum)[keyof typeof DimensionUpdateScalarFieldEnum]
+
+
 export const FileTypePatternScalarFieldEnum = {
   id: 'id',
   fileType: 'fileType',
@@ -1530,6 +1790,33 @@ export const ComptablePeriodScalarFieldEnum = {
 } as const
 
 export type ComptablePeriodScalarFieldEnum = (typeof ComptablePeriodScalarFieldEnum)[keyof typeof ComptablePeriodScalarFieldEnum]
+
+
+export const ManualLedgerEntryScalarFieldEnum = {
+  id: 'id',
+  clientId: 'clientId',
+  comptablePeriodId: 'comptablePeriodId',
+  year: 'year',
+  dateTransaction: 'dateTransaction',
+  codeJournal: 'codeJournal',
+  compte: 'compte',
+  intituleCompte: 'intituleCompte',
+  nTiers: 'nTiers',
+  intituleTiers: 'intituleTiers',
+  typeTiers: 'typeTiers',
+  rubrique: 'rubrique',
+  bilanRubrique: 'bilanRubrique',
+  numeroPiece: 'numeroPiece',
+  numeroFacture: 'numeroFacture',
+  libelle: 'libelle',
+  debit: 'debit',
+  credit: 'credit',
+  createdById: 'createdById',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ManualLedgerEntryScalarFieldEnum = (typeof ManualLedgerEntryScalarFieldEnum)[keyof typeof ManualLedgerEntryScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -1821,14 +2108,17 @@ export type GlobalOmitConfig = {
   user?: Prisma.UserOmit
   client?: Prisma.ClientOmit
   clientAssignment?: Prisma.ClientAssignmentOmit
+  memberReportingAccess?: Prisma.MemberReportingAccessOmit
   folder?: Prisma.FolderOmit
   socialNetwork?: Prisma.SocialNetworkOmit
   normalFile?: Prisma.NormalFileOmit
   comptableFile?: Prisma.ComptableFileOmit
   normalFileHistory?: Prisma.NormalFileHistoryOmit
   comptableFileHistory?: Prisma.ComptableFileHistoryOmit
+  dimensionUpdate?: Prisma.DimensionUpdateOmit
   fileTypePattern?: Prisma.FileTypePatternOmit
   comptablePeriod?: Prisma.ComptablePeriodOmit
+  manualLedgerEntry?: Prisma.ManualLedgerEntryOmit
 }
 
 /* Types for Logging */

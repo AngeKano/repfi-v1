@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { UploadFileDialog } from "../../upload-file-dialog";
 import StatusComponents from "../status/[batchId]/status";
+import DimensionsSection from "./dimensions-section";
 
 type PeriodFilter = "all" | "year" | "month";
 
@@ -48,9 +49,10 @@ const MONTHS = [
 
 type DeclarationTabsProps = {
   clientId: string;
+  canDeleteFiles: boolean;
 };
 
-const DeclarationTabs: React.FC<DeclarationTabsProps> = ({ clientId }) => {
+const DeclarationTabs: React.FC<DeclarationTabsProps> = ({ clientId, canDeleteFiles }) => {
   const router = useRouter();
   const [periods, setPeriods] = useState<any[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -196,7 +198,7 @@ const DeclarationTabs: React.FC<DeclarationTabsProps> = ({ clientId }) => {
         <Card className="p-6 border-[#D0E3F5]">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-[#00122E]">
-              Périodes de reporting financier
+              Documents / Fichiers Comptables
             </h2>
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-3 mb-4">
@@ -362,15 +364,17 @@ const DeclarationTabs: React.FC<DeclarationTabsProps> = ({ clientId }) => {
                                 <Download className="w-4 h-4" />
                               </Button>
                             )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-red-400 hover:text-red-600 hover:bg-red-50 h-8 w-8 p-0"
-                            onClick={() => handleDeleteClick(period)}
-                            title="Supprimer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
+                          {canDeleteFiles && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-red-400 hover:text-red-600 hover:bg-red-50 h-8 w-8 p-0"
+                              onClick={() => handleDeleteClick(period)}
+                              title="Supprimer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -387,11 +391,14 @@ const DeclarationTabs: React.FC<DeclarationTabsProps> = ({ clientId }) => {
                 className="gap-2 bg-gradient-to-r from-[#0077C3] to-[#0095F4] hover:from-[#005992] hover:to-[#0077C3] rounded-full"
               >
                 <Plus className="w-4 h-4" />
-                Créer un reporting
+                Importer documents
               </Button>
             </div>
           )}
         </Card>
+
+        {/* Référentiels : mise à jour unitaire des tables de dimension */}
+        <DimensionsSection clientId={clientId} />
       </TabsContent>
 
       {/* Upload Dialog */}

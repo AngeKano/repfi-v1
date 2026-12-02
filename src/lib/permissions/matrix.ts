@@ -12,6 +12,7 @@ import {
   CLIENTS_ACTIONS,
   FICHIERS_ACTIONS,
   REPORTING_ACTIONS,
+  SAISIE_ACTIONS,
 } from "./actions";
 
 /**
@@ -56,6 +57,7 @@ export const PERMISSION_MATRIX: Record<
 
     // Fichiers
     [FICHIERS_ACTIONS.CHARGER]: true,
+    [SAISIE_ACTIONS.GERER]: true,
     [FICHIERS_ACTIONS.VOIR]: true,
     [FICHIERS_ACTIONS.EXPORTER_FINAUX]: true,
     [FICHIERS_ACTIONS.SUPPRIMER]: true,
@@ -68,6 +70,7 @@ export const PERMISSION_MATRIX: Record<
     [REPORTING_ACTIONS.MODIFIER]: true,
     [REPORTING_ACTIONS.SUPPRIMER]: true,
     [REPORTING_ACTIONS.EXPORTER]: true,
+    [REPORTING_ACTIONS.GERER_VISIBILITE]: true,
   },
 
   // ============================================
@@ -104,6 +107,7 @@ export const PERMISSION_MATRIX: Record<
 
     // Fichiers
     [FICHIERS_ACTIONS.CHARGER]: false,
+    [SAISIE_ACTIONS.GERER]: false,
     [FICHIERS_ACTIONS.VOIR]: true,
     [FICHIERS_ACTIONS.EXPORTER_FINAUX]: true,
     [FICHIERS_ACTIONS.SUPPRIMER]: true,
@@ -116,6 +120,7 @@ export const PERMISSION_MATRIX: Record<
     [REPORTING_ACTIONS.MODIFIER]: false,
     [REPORTING_ACTIONS.SUPPRIMER]: false,
     [REPORTING_ACTIONS.EXPORTER]: false,
+    [REPORTING_ACTIONS.GERER_VISIBILITE]: true,
   },
 
   // ============================================
@@ -152,6 +157,7 @@ export const PERMISSION_MATRIX: Record<
 
     // Fichiers
     [FICHIERS_ACTIONS.CHARGER]: false,
+    [SAISIE_ACTIONS.GERER]: false,
     [FICHIERS_ACTIONS.VOIR]: true,
     [FICHIERS_ACTIONS.EXPORTER_FINAUX]: true,
     [FICHIERS_ACTIONS.SUPPRIMER]: true,
@@ -164,6 +170,7 @@ export const PERMISSION_MATRIX: Record<
     [REPORTING_ACTIONS.MODIFIER]: false,
     [REPORTING_ACTIONS.SUPPRIMER]: false,
     [REPORTING_ACTIONS.EXPORTER]: true,
+    [REPORTING_ACTIONS.GERER_VISIBILITE]: true,
   },
 
   // ============================================
@@ -200,6 +207,8 @@ export const PERMISSION_MATRIX: Record<
 
     // Fichiers
     [FICHIERS_ACTIONS.CHARGER]: true,
+    // Saisie manuelle réservée au Loader Plus (spec).
+    [SAISIE_ACTIONS.GERER]: false,
     [FICHIERS_ACTIONS.VOIR]: true,
     [FICHIERS_ACTIONS.EXPORTER_FINAUX]: true,
     [FICHIERS_ACTIONS.SUPPRIMER]: true,
@@ -212,6 +221,7 @@ export const PERMISSION_MATRIX: Record<
     [REPORTING_ACTIONS.MODIFIER]: false,
     [REPORTING_ACTIONS.SUPPRIMER]: false,
     [REPORTING_ACTIONS.EXPORTER]: false,
+    [REPORTING_ACTIONS.GERER_VISIBILITE]: false,
   },
 
   // ============================================
@@ -242,12 +252,13 @@ export const PERMISSION_MATRIX: Record<
     [CLIENTS_ACTIONS.MODIFIER]: false,
     [CLIENTS_ACTIONS.ACTIVER]: false,
     [CLIENTS_ACTIONS.DESACTIVER]: false,
-    [CLIENTS_ACTIONS.VOIR_TOUS]: true,
+    [CLIENTS_ACTIONS.VOIR_TOUS]: false,
     [CLIENTS_ACTIONS.ASSIGNER_MEMBRE]: false,
     [CLIENTS_ACTIONS.RETIRER_MEMBRE]: false,
 
     // Fichiers
     [FICHIERS_ACTIONS.CHARGER]: true,
+    [SAISIE_ACTIONS.GERER]: true,
     [FICHIERS_ACTIONS.VOIR]: true,
     [FICHIERS_ACTIONS.EXPORTER_FINAUX]: true,
     [FICHIERS_ACTIONS.SUPPRIMER]: true,
@@ -260,6 +271,7 @@ export const PERMISSION_MATRIX: Record<
     [REPORTING_ACTIONS.MODIFIER]: false,
     [REPORTING_ACTIONS.SUPPRIMER]: false,
     [REPORTING_ACTIONS.EXPORTER]: false,
+    [REPORTING_ACTIONS.GERER_VISIBILITE]: false,
   },
 
   // ============================================
@@ -290,12 +302,13 @@ export const PERMISSION_MATRIX: Record<
     [CLIENTS_ACTIONS.MODIFIER]: false,
     [CLIENTS_ACTIONS.ACTIVER]: false,
     [CLIENTS_ACTIONS.DESACTIVER]: false,
-    [CLIENTS_ACTIONS.VOIR_TOUS]: true,
+    [CLIENTS_ACTIONS.VOIR_TOUS]: false,
     [CLIENTS_ACTIONS.ASSIGNER_MEMBRE]: false,
     [CLIENTS_ACTIONS.RETIRER_MEMBRE]: false,
 
     // Fichiers
     [FICHIERS_ACTIONS.CHARGER]: false,
+    [SAISIE_ACTIONS.GERER]: false,
     [FICHIERS_ACTIONS.VOIR]: false,
     [FICHIERS_ACTIONS.EXPORTER_FINAUX]: false,
     [FICHIERS_ACTIONS.SUPPRIMER]: false,
@@ -308,6 +321,7 @@ export const PERMISSION_MATRIX: Record<
     [REPORTING_ACTIONS.MODIFIER]: false,
     [REPORTING_ACTIONS.SUPPRIMER]: false,
     [REPORTING_ACTIONS.EXPORTER]: false,
+    [REPORTING_ACTIONS.GERER_VISIBILITE]: false,
   },
 };
 
