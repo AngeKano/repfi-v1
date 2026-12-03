@@ -12,6 +12,11 @@ export async function middleware(request: NextRequest) {
     secret: process.env.NEXTAUTH_SECRET,
   });
 
+  // No home page in the app: "/" goes straight to the dashboard or the sign-in
+  if (pathname === "/") {
+    return NextResponse.redirect(new URL(token ? "/dashboard" : "/auth/signin", request.url));
+  }
+
   // If user is on an auth page and already logged in, redirect to dashboard
   if (token && authRoutes.some((route) => pathname.startsWith(route))) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
@@ -38,6 +43,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/",
     "/dashboard/:path*",
     "/clients/:path*",
     "/settings/:path*",
